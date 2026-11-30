@@ -317,7 +317,7 @@ const ProductForm = ({ drawer = false }: { drawer?: boolean }) => {
     setForm((current) => ({
       ...current,
       name,
-      slug: name === current.name ? current.slug : slugify(name),
+      slug: isNew && name !== current.name ? slugify(name) : current.slug,
     }));
   };
 

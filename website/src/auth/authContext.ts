@@ -35,7 +35,7 @@ export interface AuthContextValue {
   logout: () => void
 }
 
-// Strip trailing slashes so a VITE_API_URL like "https://api.example.com/" can't produce "//api/..." URLs.
+// Use one configured API origin throughout the frontend.
 export const API_URL = (
   import.meta.env.VITE_API_URL ?? 'http://localhost:5000'
 ).replace(/\/+$/, '')

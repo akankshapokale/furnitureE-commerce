@@ -1471,6 +1471,23 @@ a {
   object-position: center;
 }
 
+.hero > .hero-content {
+  top: 30%;
+  left: 7%;
+  right: auto;
+  width: min(49%, 760px);
+  transform: none;
+  color: #20242c;
+}
+
+.hero > .hero-content h1 {
+  color: #20242c;
+  font-size: clamp(48px, 3.5vw, 54px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -1px;
+}
+
 .hero-dots {
   position: absolute;
   z-index: 2;
@@ -1503,6 +1520,16 @@ a {
   .hero {
     height: calc(100svh - 122px);
   }
+
+  .hero > .hero-content {
+    top: 29%;
+    left: 6%;
+    width: min(58%, 620px);
+  }
+
+  .hero > .hero-content h1 {
+    font-size: clamp(38px, 5vw, 48px);
+  }
 }
 
 @media (max-width: 600px) {
@@ -1511,6 +1538,19 @@ a {
     /* Keep a visible banner area while the CMS image is loading. */
     height: min(48vw, 230px);
     min-height: 0;
+  }
+
+  .hero > .hero-content {
+    top: 22%;
+    left: 5%;
+    right: 5%;
+    width: auto;
+  }
+
+  .hero > .hero-content h1 {
+    font-size: clamp(22px, 6.5vw, 30px);
+    line-height: 1.15;
+    letter-spacing: -0.5px;
   }
 
   .hero-bg {

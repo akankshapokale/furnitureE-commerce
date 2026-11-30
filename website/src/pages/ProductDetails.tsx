@@ -282,8 +282,17 @@ const ProductDetails = () => {
     (spec) => /^(?:dimensions?|size|available sizes?)(?:\b|\s*\()/i.test(spec.label.trim()),
   )?.value ?? "");
   const aboutProductText = product.description?.trim() || product.short_description?.trim() || "";
-  const dimensionSizeOptions = [...new Set((dimensions || "").split(/[|;\n]+/).map((size) => size.trim()).filter(Boolean))];
-  const sizeVariants = product.variants.filter((variant) => variant.is_active && isSizeVariant(variant));
+  const isChairSet = [product.category_name, product.sub_category_name]
+    .some((name) => {
+      const normalized = name?.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+      return normalized === "chairset" || normalized === "chairsets";
+    });
+  const dimensionSizeOptions = isChairSet
+    ? []
+    : [...new Set((dimensions || "").split(/[|;\n]+/).map((size) => size.trim()).filter(Boolean))];
+  const sizeVariants = isChairSet
+    ? []
+    : product.variants.filter((variant) => variant.is_active && isSizeVariant(variant));
   const customSizeIsValid = [customDimensions.length, customDimensions.width, customDimensions.height]
     .every((value) => value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) > 0);
   const customDimensionLabel = `${customDimensions.length} x ${customDimensions.width} x ${customDimensions.height}`;
@@ -304,7 +313,7 @@ const ProductDetails = () => {
     : dimensionSizeOptions.length > 0
       ? matchingDimensionVariant
       : sizeVariants.find((variant) => variant.id === selectedVariantId) ?? sizeVariants[0];
-  const hasSizeChoices = true; // Always offer custom dimensions, even when no standard sizes are configured.
+  const hasSizeChoices = !isChairSet; // Offer custom dimensions for supported product categories.
   const customSizeLabel = `Custom: ${customDimensions.length || "—"} × ${customDimensions.width || "—"} × ${customDimensions.height || "—"} cm`;
   const productRegular = Number(product.price);
   const productSelling = product.discount_price ? Number(product.discount_price) : productRegular;
@@ -326,7 +335,7 @@ const ProductDetails = () => {
   const selling = variantSelling ?? productSelling;
   const hasDiscount = selling < regular;
   const percentOff = hasDiscount ? Math.round(((regular - selling) / regular) * 100) : 0;
-  const canPurchaseSelection = !customSizeSelected || customSizeIsValid;
+  const canPurchaseSelection = isChairSet || !customSizeSelected || customSizeIsValid;
   const estimatedDeliveryDate = new Intl.DateTimeFormat("en-IN", {
     day: "numeric",
     month: "short",
@@ -351,9 +360,9 @@ const ProductDetails = () => {
     price: selling,
     oldPrice: hasDiscount ? regular : undefined,
     variantId: selectedVariant?.id,
-    variantName: customSizeSelected
+    variantName: !isChairSet && customSizeSelected
       ? customSizeLabel
-      : selectedVariant ? getSizeVariantLabel(selectedVariant) : selectedDimensionOption,
+      : !isChairSet && selectedVariant ? getSizeVariantLabel(selectedVariant) : selectedDimensionOption,
     image: primary?.image_url ?? "",
   };
 
@@ -529,7 +538,7 @@ const ProductDetails = () => {
               </button>
             )}
 
-            {hasSizeChoices ? (
+            {isChairSet ? null : hasSizeChoices ? (
               <div className="pd-size-options pd-size-options-inline">
                 <strong>Choose a standard size or customize it (cm)</strong>
                 <div className="pd-size-options-row">

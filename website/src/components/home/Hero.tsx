@@ -5,6 +5,8 @@ import { resolveCmsImage } from "../../services/media";
 
 type HeroSlide = {
   image: string;
+  title: string;
+  description: string;
   alt: string;
 };
 
@@ -24,6 +26,7 @@ const Hero = () => {
             if (!item || typeof item !== "object") return [];
             const banner = item as Record<string, unknown>;
             const title = typeof banner.title === "string" ? banner.title.trim() : "";
+            const description = typeof banner.description === "string" ? banner.description.trim() : "";
             const image = resolveCmsImage(banner.image ?? banner.image_url);
             // CMS/database IDs can arrive as either numbers or strings. The image
             // is what makes a banner usable; rejecting string IDs caused the
@@ -31,6 +34,8 @@ const Hero = () => {
             if (!image) return [];
             return [{
               image,
+              title,
+              description,
               alt: title || "Promotional banner",
             }];
           });
@@ -75,6 +80,13 @@ const Hero = () => {
           alt={slide.alt}
           onError={(event) => { event.currentTarget.style.visibility = "hidden"; }}
         />
+      )}
+
+      {slide?.title && (
+        <div className="hero-content">
+          <h1>{slide.title}</h1>
+          {slide.description && <p className="hero-description">{slide.description}</p>}
+        </div>
       )}
 
       {slides.length > 1 && <div className="hero-dots" aria-label="Choose banner">
