@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { API_URL } from "../auth/authContext";
 
 type User = {
   id?: number;
@@ -24,9 +25,6 @@ type AuthContextType = {
 };
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-const API_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 /* =========================
    AUTH PROVIDER

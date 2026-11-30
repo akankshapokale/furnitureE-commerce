@@ -542,13 +542,13 @@
   object-fit: contain;
   padding: 12px;
   background-color: var(--product-card-beige);
-  transition: opacity 1.2s cubic-bezier(0.4, 0, 0.2, 1), transform 1.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 400ms ease, transform 400ms ease;
 }
 
 .product-img-primary {
   position: relative;
   z-index: 1;
-  transition: opacity 1.2s cubic-bezier(0.4, 0, 0.2, 1), transform 1.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 400ms ease, transform 400ms ease;
 }
 
 .product-img-hover {
@@ -564,25 +564,24 @@
   opacity: 0;
   pointer-events: none;
   transform: scale(1.02);
-  transition: opacity 1.2s cubic-bezier(0.4, 0, 0.2, 1), transform 1.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 400ms ease, transform 400ms ease;
 }
 
 .product-image-container:hover .product-img-hover,
-.product-image-container:focus-visible .product-img-hover,
-.product-card:hover .product-img-hover {
+.product-image-container:focus-visible .product-img-hover {
   opacity: 1;
   transform: scale(1);
+  transition-delay: 2.5s;
 }
 
 .product-image-container:hover .product-img-primary.has-hover-image,
-.product-image-container:focus-visible .product-img-primary.has-hover-image,
-.product-card:hover .product-img-primary.has-hover-image {
+.product-image-container:focus-visible .product-img-primary.has-hover-image {
   opacity: 0;
-
+  transition-delay: 2.5s;
 }
 
 .product-image-container.has-cms-hover-image .product-img {
-  transition: opacity 1.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 400ms ease;
 }
 
 .product-img-hover-view {

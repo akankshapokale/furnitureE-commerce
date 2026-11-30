@@ -1,6 +1,6 @@
-import { useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
-import { ChevronLeft, ChevronRight, Heart } from "lucide-react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { ChevronLeft, ChevronRight, Heart, Search, X } from "lucide-react";
 
 import LazyImage from "../common/LazyImage";
 import type { ProductImage } from "../../services/catalog";
@@ -15,16 +15,21 @@ interface GalleryProps {
 
 const Gallery = ({ images, name, badge, wishlisted, onToggleWishlist }: GalleryProps) => {
   const [active, setActive] = useState(0);
-  const [zoomPoint, setZoomPoint] = useState({ x: 50, y: 50, active: false });
+  const [zoomOpen, setZoomOpen] = useState(false);
 
-  const updateZoomPoint = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    setZoomPoint({
-      x: ((event.clientX - bounds.left) / bounds.width) * 100,
-      y: ((event.clientY - bounds.top) / bounds.height) * 100,
-      active: true,
-    });
-  };
+  useEffect(() => {
+    if (!zoomOpen) return;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setZoomOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+      document.body.style.overflow = originalOverflow;
+    };
+  }, [zoomOpen]);
 
   if (images.length === 0) {
     return (
@@ -37,24 +42,16 @@ const Gallery = ({ images, name, badge, wishlisted, onToggleWishlist }: GalleryP
   const current = images[Math.min(active, images.length - 1)];
   const step = (direction: -1 | 1) => {
     setActive((index) => (index + direction + images.length) % images.length);
-    setZoomPoint((point) => ({ ...point, active: false }));
   };
   const selectImage = (index: number) => {
     setActive(index);
-    setZoomPoint((point) => ({ ...point, active: false }));
   };
 
   return (
     <div className={`pd-gallery ${images.length > 1 ? "has-thumbs" : "no-thumbs"}`}>
       <div className="pd-gallery-main">
         <div
-          className={`pd-gallery-zoom-area${zoomPoint.active ? " is-zoomed" : ""}`}
-          onPointerEnter={(event) => { if (event.pointerType === "mouse") updateZoomPoint(event); }}
-          onPointerMove={(event) => { if (event.pointerType === "mouse" || zoomPoint.active) updateZoomPoint(event); }}
-          onPointerLeave={(event) => { if (event.pointerType === "mouse") setZoomPoint((point) => ({ ...point, active: false })); }}
-          onPointerDown={(event) => { if (event.pointerType !== "mouse") updateZoomPoint(event); }}
-          onPointerCancel={() => setZoomPoint((point) => ({ ...point, active: false }))}
-          aria-label="Move over or touch the product image to zoom into that area"
+          className="pd-gallery-zoom-area"
         >
           <LazyImage
             key={current.id}
@@ -63,12 +60,17 @@ const Gallery = ({ images, name, badge, wishlisted, onToggleWishlist }: GalleryP
             width={1200}
             eager={active === 0}
             className="pd-gallery-image"
-            style={{
-              transform: `scale(${zoomPoint.active ? 2.2 : 1})`,
-              transformOrigin: `${zoomPoint.x}% ${zoomPoint.y}%`,
-            }}
           />
         </div>
+
+        <button
+          type="button"
+          className="pd-gallery-zoom-button"
+          aria-label={`Zoom ${current.alt_text || name}`}
+          onClick={() => setZoomOpen(true)}
+        >
+          <Search size={18} aria-hidden="true" />
+        </button>
 
         <div className="pd-gallery-actions">
           <button
@@ -113,6 +115,33 @@ const Gallery = ({ images, name, badge, wishlisted, onToggleWishlist }: GalleryP
           ))}
         </div>
       )}
+
+      {zoomOpen && createPortal((
+        <div
+          className="pd-gallery-zoom-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Zoomed image: ${current.alt_text || name}`}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setZoomOpen(false);
+          }}
+          onWheel={(event) => event.preventDefault()}
+        >
+          <button
+            type="button"
+            className="pd-gallery-zoom-close"
+            aria-label="Close zoomed product image"
+            onClick={() => setZoomOpen(false)}
+          >
+            <X size={22} aria-hidden="true" />
+          </button>
+          <img
+            className="pd-gallery-zoomed-image"
+            src={current.image_url}
+            alt={current.alt_text || name}
+          />
+        </div>
+      ), document.body)}
     </div>
   );
 };

@@ -18,7 +18,7 @@ import {
   Hash,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useAuth } from "../../auth/authContext";
+import { API_URL, useAuth } from "../../auth/authContext";
 
 type OrderItem = {
   id?: string | number;
@@ -78,10 +78,6 @@ type ApiResult = {
   order?: unknown;
   [key: string]: unknown;
 };
-
-const API_BASE = (
-  import.meta.env.VITE_API_URL || "http://localhost:5000"
-).replace(/\/$/, "");
 
 const ORDER_STEPS = [
   {
@@ -277,7 +273,7 @@ function getErrorMessage(error: unknown): string {
 async function apiRequest(path: string): Promise<unknown> {
   const token = getAuthToken();
 
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(`${API_URL}${path}`, {
     method: "GET",
     credentials: "include",
     headers: {
