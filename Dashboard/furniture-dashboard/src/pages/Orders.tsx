@@ -16,10 +16,14 @@ import {
 
 import type { LucideIcon } from "lucide-react";
 
-import { getOrders, getShipments, getMediaUrl, getPayments, updateShipment } from "../services/api";
+import { apiError, cancelOrder, getOrders, getShipments, getMediaUrl, getPayments, updateShipment } from "../services/api";
 import { formatOrderDateTime } from "../utils/orderDate";
+import ConfirmDialog from "../components/common/ConfirmDialog";
+import StatCard from "../components/common/StatCard";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { normalizeShipmentStage, SHIPMENT_STAGES, shipmentStageLabel, type ShipmentStage } from "../utils/shipmentStatus";
 import DateRangeCalendar from "../components/common/DateRangeCalendar";
+import { exportExcel } from "../utils/exportExcel";
 
 interface OrderItem {
   id?: number;
@@ -84,12 +88,17 @@ interface ShipmentDetails {
   delivered_at?: string | null;
 }
 
+type OrderView = "all" | "pending" | "paid" | "received";
+
 interface SummaryCardProps {
   title: string;
   value: string;
   icon: LucideIcon;
   iconStyle: string;
   valueStyle?: string;
+  view: OrderView;
+  active?: boolean;
+  onClick?: () => void;
 }
 
 interface TableHeadProps {
@@ -181,12 +190,16 @@ const Orders = () => {
   const [paymentFilter, setPaymentFilter] = useState<string[]>([]);
   const [showPaymentFilter, setShowPaymentFilter] = useState(false);
   const [showShipmentFilter, setShowShipmentFilter] = useState(false);
+  const [activeCard, setActiveCard] = useState<{ title: string; view: OrderView }>({ title: "Total Orders", view: "all" });
+  // The dashboard counts every order, so its card opens this page with ?range=all.
+  const [showAllDates] = useState(() => new URLSearchParams(window.location.search).get("range") === "all");
   const [dateRange, setDateRange] = useState<{ start: Date | null; end: Date | null }>(() => {
+    if (showAllDates) return { start: null, end: null };
     const end = endOfDay(new Date());
     const start = startOfDay(new Date(end.getFullYear(), end.getMonth(), end.getDate() - 29));
     return { start, end };
   });
-  const [activeDatePreset, setActiveDatePreset] = useState("Last 30 Days");
+  const [activeDatePreset, setActiveDatePreset] = useState(showAllDates ? "All" : "Last 30 Days");
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const today = new Date();
@@ -198,6 +211,9 @@ const Orders = () => {
   const [savingShipmentStage, setSavingShipmentStage] = useState(false);
   const [shipmentStageMessage, setShipmentStageMessage] = useState("");
   const [invoicePreviewOpen, setInvoicePreviewOpen] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState("");
 
   useEffect(() => {
     if (!selectedOrder) return;
@@ -390,21 +406,21 @@ const Orders = () => {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const loadOrders = useCallback(async () => {
-    setLoading(true);
+  const loadOrders = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const [ordersResult, shipmentsResult, paymentsResult] = await Promise.allSettled([getOrders(), getShipments(), getPayments()]);
 
     if (ordersResult.status === "fulfilled") {
       setOrders(Array.isArray(ordersResult.value.data?.data) ? ordersResult.value.data.data : []);
     } else {
       console.error("Failed to fetch orders:", ordersResult.reason);
-      setOrders([]);
+      if (!silent) setOrders([]);
     }
 
     if (paymentsResult.status === "fulfilled") {
       const records = Array.isArray(paymentsResult.value.data?.data) ? paymentsResult.value.data.data : [];
       setPayments(records);
-    } else {
+    } else if (!silent) {
       setPayments([]);
     }
 
@@ -421,7 +437,7 @@ const Orders = () => {
       }
       setShipmentStatuses(latestByOrder);
       setShipmentDetails(detailByOrder);
-    } else {
+    } else if (!silent) {
       setShipmentStatuses({});
       setShipmentDetails({});
     }
@@ -433,11 +449,31 @@ const Orders = () => {
     void loadOrders();
   }, [loadOrders]);
 
+  const refreshOrders = useCallback(() => void loadOrders(true), [loadOrders]);
+  useAutoRefresh(refreshOrders);
+
   const openOrderDetails = (order: Order) => {
     setInvoicePreviewOpen(false);
     setSelectedOrder(order);
     setShipmentStageDraft(normalizeShipmentStage(shipmentStatuses[String(order.id)] || order.shipment_status || order.shipmentStatus || order.status));
     setShipmentStageMessage("");
+    setCancelError("");
+  };
+
+  const handleCancelOrder = async (order: Order) => {
+    setConfirmingCancel(false);
+    setCancelling(true);
+    setCancelError("");
+    try {
+      const { data } = await cancelOrder(order.id);
+      const { status, payment_status } = data.data;
+      setSelectedOrder((current) => current?.id === order.id ? { ...current, status, payment_status } : current);
+      await loadOrders(true);
+    } catch (error) {
+      setCancelError(apiError(error, "Could not cancel this order. Please try again."));
+    } finally {
+      setCancelling(false);
+    }
   };
 
   const saveShipmentStage = async () => {
@@ -504,7 +540,7 @@ const Orders = () => {
   }, 0);
   const receivedAmount = periodOrders.reduce((sum, order) => sum + paidAmountFor(order), 0);
 
-  const filteredOrders = useMemo(() => {
+  const searchedOrders = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return periodOrders.filter((order) => {
@@ -524,6 +560,19 @@ const Orders = () => {
       return matchesSearch && matchesShipment && matchesPayment;
     });
   }, [periodOrders, search, statusFilter, paymentFilter, shipmentStatuses]);
+
+  const activeView = activeCard.view;
+  const filteredOrders = activeView === "all" ? searchedOrders : searchedOrders.filter((order) =>
+    activeView === "received" ? paidAmountFor(order) > 0 : (activeView === "paid" ? paidOrders : pendingOrders).includes(order)
+  );
+
+  // Drops the other filters, so that the list holds exactly what the card counted.
+  const openCard = (title: string, view: OrderView) => {
+    setActiveCard({ title, view });
+    setSearch("");
+    setStatusFilter([]);
+    setPaymentFilter([]);
+  };
 
   const applyQuickRange = (preset: string) => {
     const today = new Date();
@@ -570,37 +619,37 @@ const Orders = () => {
     setRangeAnchor(null);
   };
 
-  const handleExportCsv = () => {
-    const escapeCsv = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-    const rows = filteredOrders.map((order) => [
-      order.order_number,
-      order.customer_name || order.customer || "Customer",
-      (order.items || []).map((item) => item.product_name || "Product").join("; "),
-      amountOf(order),
-      formatPaymentStatus(order.payment_status || "pending"),
-      formatStatus(order.status || "pending"),
-      formatStatus(shipmentStatuses[String(order.id)] || order.shipment_status || order.shipmentStatus || "not shipped"),
-      order.created_at ? new Date(order.created_at).toLocaleDateString("en-US") : "",
-      [order.address_line1, order.address_line2, order.shipping_city, order.shipping_state, order.shipping_country].filter(Boolean).join(", "),
-      order.shipping_postal_code || "",
-    ]);
-    const csv = [["Order ID", "Customer", "Product", "Value", "Payment", "Status", "Shipment", "Date", "Address", "Pincode"], ...rows]
-      .map((row) => row.map(escapeCsv).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "orders.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+  const handleExport = () => {
+    void exportExcel({
+      name: "orders",
+      sheet: "Orders",
+      rows: filteredOrders,
+      columns: [
+        { header: "Order ID", width: 26, value: (order) => order.order_number },
+        { header: "Customer", width: 24, value: (order) => order.customer_name || order.customer || "Customer" },
+        { header: "Product", width: 38, value: (order) => (order.items || []).map((item) => item.product_name || "Product").join("; ") },
+        { header: "Amount (₹)", width: 16, kind: "money", value: amountOf },
+        { header: "Payment", width: 14, kind: "status", value: (order) => formatPaymentStatus(order.payment_status || "pending") },
+        { header: "Status", width: 18, kind: "status", value: (order) => formatStatus(order.status || "pending") },
+        { header: "Shipment", width: 18, kind: "status", value: (order) => formatStatus(shipmentStatuses[String(order.id)] || order.shipment_status || order.shipmentStatus || "not shipped") },
+        { header: "Order Date", width: 23, kind: "datetime", value: (order) => order.created_at },
+        { header: "Address", width: 48, value: (order) => [order.address_line1, order.address_line2, order.shipping_city, order.shipping_state, order.shipping_country].filter(Boolean).join(", ") },
+        { header: "Pincode", width: 12, value: (order) => order.shipping_postal_code },
+      ],
+      totals: [
+        ["Total Amount", sumAmount(filteredOrders)],
+        ["Amount Received", filteredOrders.reduce((sum, order) => sum + paidAmountFor(order), 0)],
+      ],
+    });
   };
 
   const summaryCards: SummaryCardProps[] = [
-    { title: "Total Orders", value: periodOrders.length.toLocaleString("en-IN"), icon: ShoppingCart, iconStyle: "text-emerald-600" },
-    { title: "Pending Orders", value: pendingOrders.length.toLocaleString("en-IN"), icon: Clock3, iconStyle: "text-amber-500", valueStyle: "text-amber-600" },
-    { title: "Paid Orders", value: paidOrders.length.toLocaleString("en-IN"), icon: CreditCard, iconStyle: "text-green-600", valueStyle: "text-green-600" },
-    { title: "Total Amount", value: inr(totalAmount), icon: Truck, iconStyle: "text-emerald-600" },
-    { title: "Pending Amount", value: inr(pendingAmount), icon: Clock3, iconStyle: "text-amber-500", valueStyle: "text-amber-600" },
-    { title: "Amount Received", value: inr(receivedAmount), icon: CreditCard, iconStyle: "text-green-600", valueStyle: "text-green-600" },
+    { title: "Total Orders", view: "all", value: periodOrders.length.toLocaleString("en-IN"), icon: ShoppingCart, iconStyle: "text-emerald-600" },
+    { title: "Pending Orders", view: "pending", value: pendingOrders.length.toLocaleString("en-IN"), icon: Clock3, iconStyle: "text-amber-500", valueStyle: "text-amber-600" },
+    { title: "Paid Orders", view: "paid", value: paidOrders.length.toLocaleString("en-IN"), icon: CreditCard, iconStyle: "text-green-600", valueStyle: "text-green-600" },
+    { title: "Total Amount", view: "all", value: inr(totalAmount), icon: Truck, iconStyle: "text-emerald-600" },
+    { title: "Pending Amount", view: "pending", value: inr(pendingAmount), icon: Clock3, iconStyle: "text-amber-500", valueStyle: "text-amber-600" },
+    { title: "Amount Received", view: "received", value: inr(receivedAmount), icon: CreditCard, iconStyle: "text-green-600", valueStyle: "text-green-600" },
   ];
 
   return (
@@ -608,11 +657,10 @@ const Orders = () => {
       <div className="p-4 sm:p-5 lg:p-6 xl:p-8">
         <div className="mb-7">
           <h1 className="text-2xl font-bold text-slate-900 sm:text-[28px]">Orders</h1>
-          <p className="mt-1 text-sm text-slate-500">Manage and track all orders</p>
         </div>
 
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
-          {summaryCards.map((card) => <SummaryCard key={card.title} {...card} />)}
+          {summaryCards.map((card) => <SummaryCard key={card.title} {...card} active={activeCard.title === card.title} onClick={() => openCard(card.title, card.view)} />)}
         </section>
 
         <section className="mt-6 flex flex-col gap-3 xl:flex-row xl:items-center">
@@ -701,8 +749,8 @@ const Orders = () => {
           </div>
 
           <div className="flex gap-2 xl:ml-auto">
-            <button type="button" onClick={handleExportCsv} className="inline-flex h-11 items-center justify-center gap-2 bg-green-600 px-4 text-sm font-semibold text-white transition hover:bg-green-700">
-              <Download className="h-4 w-4" /> Export CSV
+            <button type="button" onClick={handleExport} className="inline-flex h-11 items-center justify-center gap-2 bg-green-600 px-4 text-sm font-semibold text-white transition hover:bg-green-700">
+              <Download className="h-4 w-4" /> Export Excel
             </button>
           </div>
         </section>
@@ -742,7 +790,6 @@ const Orders = () => {
                       <td className="whitespace-nowrap px-5 py-4 text-sm font-medium text-slate-800">{order.order_number}</td>
                       <td className="px-5 py-4">
                         <p className="whitespace-nowrap text-sm font-medium text-slate-800">{customerName}</p>
-                        {(order.customer_phone || order.phone) && <p className="mt-0.5 text-xs text-slate-400">{order.customer_phone || order.phone}</p>}
                       </td>
                       <td className="max-w-[240px] px-5 py-4"><p className="truncate text-sm text-slate-700" title={productName}>{productName}</p></td>
                       <td className="whitespace-nowrap px-5 py-4 text-sm font-semibold text-slate-900">{inr(amountOf(order))}</td>
@@ -778,6 +825,9 @@ const Orders = () => {
         const discount = Number(selectedOrder.discount_amount || 0);
         const shippingCharge = Number(selectedOrder.shipping_charge || 0);
         const tax = Number(selectedOrder.tax_amount || 0);
+        const cancelled = isCancelled(selectedOrder);
+        const canCancel = !cancelled && !isReturned(selectedOrder) && selectedOrder.status?.toLowerCase() !== "delivered" && activeShipmentStage !== "delivered";
+        const receivedOnline = paidAmountFor(selectedOrder);
         const shareOrder = () => {
           const shareUrl = `${window.location.origin}/orders#${selectedOrder.order_number}`;
           if (navigator.share) void navigator.share({ title: `Order ${selectedOrder.order_number}`, url: shareUrl });
@@ -885,16 +935,16 @@ const Orders = () => {
                 <section className="mt-4 border-b border-gray-200 pb-4">
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Shipment Tracking</h3>
-                    <span className={`inline-flex px-2.5 py-1 text-xs font-semibold ${statusStyles[activeShipmentStage] || "bg-gray-100 text-slate-700"}`}>{shipmentStageLabel(activeShipmentStage)}</span>
+                    <span className={`inline-flex px-2.5 py-1 text-xs font-semibold ${statusStyles[cancelled ? "cancelled" : activeShipmentStage] || "bg-gray-100 text-slate-700"}`}>{cancelled ? "Cancelled" : shipmentStageLabel(activeShipmentStage)}</span>
                   </div>
-                  <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                  {!cancelled && <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                     <select value={shipmentStageDraft} onChange={(event) => setShipmentStageDraft(event.target.value as ShipmentStage)} disabled={!shipment?.id || savingShipmentStage} className="h-10 min-w-0 flex-1 border border-gray-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-green-600 disabled:bg-gray-50">
                       {SHIPMENT_STAGES.map((stage) => <option key={stage.value} value={stage.value}>{stage.label}</option>)}
                     </select>
                     <button type="button" onClick={() => void saveShipmentStage()} disabled={!shipment?.id || savingShipmentStage || shipmentStageDraft === activeShipmentStage} className="h-10 border border-green-700 bg-green-700 px-4 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400">
                       {savingShipmentStage ? "Saving…" : "Update stage"}
                     </button>
-                  </div>
+                  </div>}
                   {shipmentStageMessage && <p role="status" className={`mt-2 text-xs ${shipmentStageMessage.startsWith("Could not") || shipmentStageMessage.startsWith("This order") ? "text-red-600" : "text-green-700"}`}>{shipmentStageMessage}</p>}
                   {shipment?.tracking_number || shipment?.courier_name ? (
                     <div className="mt-2 grid grid-cols-2 gap-3 text-sm">
@@ -934,6 +984,28 @@ const Orders = () => {
                     <div className="mt-2 flex justify-between border-t border-gray-100 pt-2 text-sm font-bold text-slate-900"><span>Total</span><span>{inr(Number(selectedOrder.total_amount || 0))}</span></div>
                   </div>
                 </section>
+
+                {cancelled && receivedOnline > 0 && selectedOrder.payment_status?.toLowerCase() !== "refunded" && (
+                  <p className="mt-4 border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">The customer paid {inr(receivedOnline)}. Refund it from your Razorpay account.</p>
+                )}
+                {canCancel && (
+                  <section className="mt-4 border-t border-gray-200 pt-4">
+                    <button type="button" onClick={() => setConfirmingCancel(true)} disabled={cancelling || savingShipmentStage} className="h-10 border border-red-200 px-4 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60">
+                      {cancelling ? "Cancelling…" : "Cancel Order"}
+                    </button>
+                    {cancelError && <p role="alert" className="mt-2 text-xs text-red-600">{cancelError}</p>}
+                  </section>
+                )}
+                {confirmingCancel && (
+                  <ConfirmDialog
+                    title="Cancel this order?"
+                    message={`Order ${selectedOrder.order_number} will be cancelled and its items go back into stock. This cannot be undone.${receivedOnline > 0 ? ` The customer paid ${inr(receivedOnline)}; you must refund it from your Razorpay account.` : ""}`}
+                    confirmLabel="Cancel Order"
+                    cancelLabel="Keep Order"
+                    onCancel={() => setConfirmingCancel(false)}
+                    onConfirm={() => void handleCancelOrder(selectedOrder)}
+                  />
+                )}
                   </>
                 )}
               </div>
@@ -957,9 +1029,11 @@ const SummaryCard = ({
   icon: Icon,
   iconStyle,
   valueStyle,
+  active,
+  onClick,
 }: SummaryCardProps) => {
   return (
-    <div className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5">
+    <StatCard active={active} onClick={onClick} className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="min-h-8 whitespace-normal break-words text-[11px] font-semibold uppercase leading-tight tracking-wide text-slate-500 sm:text-xs">{title}</p>
@@ -967,7 +1041,7 @@ const SummaryCard = ({
         </div>
         <Icon className={`h-5 w-5 shrink-0 ${iconStyle}`} />
       </div>
-    </div>
+    </StatCard>
   );
 };
 

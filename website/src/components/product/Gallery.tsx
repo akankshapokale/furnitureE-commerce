@@ -135,8 +135,10 @@ const Gallery = ({ images, name, badge, wishlisted, onToggleWishlist }: GalleryP
           >
             <X size={22} aria-hidden="true" />
           </button>
-          <img
+          <LazyImage
             className="pd-gallery-zoomed-image"
+            eager
+            width={1600}
             src={current.image_url}
             alt={current.alt_text || name}
           />

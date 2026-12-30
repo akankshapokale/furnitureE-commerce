@@ -1,32 +1,34 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, type Location } from "react-router-dom";
-import Dashboard from "./pages/Dashboard";
 import DashboardLayout from "./components/layout/DashboardLayout";
-import Orders from "./pages/Orders";
-import Products from "./pages/Products";
-import ProductForm from "./pages/ProductForm";
-import Customers from "./pages/Customers";
-import Payments from "./pages/Payments";
-import Shipments from "./pages/Shipments";
-import Sales from "./pages/Sales";
-import Reports from "./pages/Reports";
-import PendingOrders from "./pages/PendingOrders";
-import ProcessingOrders from "./pages/ProcessingOrders";
-import Dispatched from "./pages/Dispatched";
-import Delivered from "./pages/Delivered";
-import Returns from "./pages/Returns";
-import Refunds from "./pages/Refunds";
-import Settings from "./pages/Settings";
-import OrderDetails from "./pages/OrderDetails";
 import Login from "./pages/Login";
-import People from "./pages/People";
-import HRLeave from "./pages/HRLeave";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
-import WebsiteControl from "./pages/WebsiteControl";
-import OffersPromotions from "./pages/OfferPromotions";
-import CustomSizeRequests from "./pages/CustomSizeRequests";
-import MediaLibrary from "./pages/MediaLibrary";
 
+// Each page is downloaded when it is first opened.
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Orders = lazy(() => import("./pages/Orders"));
+const Products = lazy(() => import("./pages/Products"));
+const ProductForm = lazy(() => import("./pages/ProductForm"));
+const Customers = lazy(() => import("./pages/Customers"));
+const Payments = lazy(() => import("./pages/Payments"));
+const Shipments = lazy(() => import("./pages/Shipments"));
+const Sales = lazy(() => import("./pages/Sales"));
+const Reports = lazy(() => import("./pages/Reports"));
+const PendingOrders = lazy(() => import("./pages/PendingOrders"));
+const ProcessingOrders = lazy(() => import("./pages/ProcessingOrders"));
+const Dispatched = lazy(() => import("./pages/Dispatched"));
+const Delivered = lazy(() => import("./pages/Delivered"));
+const Returns = lazy(() => import("./pages/Returns"));
+const Refunds = lazy(() => import("./pages/Refunds"));
+const Settings = lazy(() => import("./pages/Settings"));
+const OrderDetails = lazy(() => import("./pages/OrderDetails"));
+const People = lazy(() => import("./pages/People"));
+const HRLeave = lazy(() => import("./pages/HRLeave"));
+const WebsiteControl = lazy(() => import("./pages/WebsiteControl"));
+const OffersPromotions = lazy(() => import("./pages/OfferPromotions"));
+const CustomSizeRequests = lazy(() => import("./pages/CustomSizeRequests"));
+const MediaLibrary = lazy(() => import("./pages/MediaLibrary"));
 
 function AppRoutes() {
   const location = useLocation();
@@ -73,8 +75,8 @@ function AppRoutes() {
       {backgroundLocation && (
         <Routes>
           <Route element={<ProtectedRoute />}>
-            <Route path="/products/new" element={<ProductForm drawer />} />
-            <Route path="/products/:id" element={<ProductForm drawer />} />
+            <Route path="/products/new" element={<Suspense fallback={null}><ProductForm drawer /></Suspense>} />
+            <Route path="/products/:id" element={<Suspense fallback={null}><ProductForm drawer /></Suspense>} />
           </Route>
         </Routes>
       )}

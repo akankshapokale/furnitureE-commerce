@@ -9,14 +9,15 @@ import {
 } from "../controllers/authController";
 
 import { requireAuth } from "../middleware/auth";
+import { loginLimiter } from "../middleware/http";
 
 const router = express.Router();
 
-router.post("/google", googleLogin);
+router.post("/google", loginLimiter, googleLogin);
 
-router.post("/login", login);
+router.post("/login", loginLimiter, login);
 
-router.post("/staff-login", staffLogin);
+router.post("/staff-login", loginLimiter, staffLogin);
 
 router.get("/me", requireAuth, getMe);
 

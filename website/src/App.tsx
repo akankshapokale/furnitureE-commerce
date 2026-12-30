@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from "react-router-dom";
 
 import Navbar from "./components/common/Navbar";
 import Footer from "./components/common/Footer";
@@ -17,6 +17,8 @@ const Categories = lazy(() => import("./components/home/Categories"));
 const HappyCustomers = lazy(() => import("./components/home/HappyCustomers"));
 const ClientReviews = lazy(() => import("./components/home/ClientReviews"));
 
+const Shop = lazy(() => import("./pages/Shop"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 const Login = lazy(() => import("./pages/Login"));
 const Register = lazy(() => import("./pages/Register"));
 const Cart = lazy(() => import("./pages/Cart"));
@@ -59,6 +61,12 @@ const Home = () => (
   </main>
 );
 
+// Search results and category links open the listing; plain /shop still leads to the home page.
+const ShopResults = () => {
+  const [params] = useSearchParams();
+  return params.get("q") || params.get("category") ? <Shop /> : <Navigate to="/" replace />;
+};
+
 const AppRoutes = () => {
   const { pathname } = useLocation();
 
@@ -68,7 +76,7 @@ const AppRoutes = () => {
       <div className="page-transition" key={pathname}>
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/shop" element={<Navigate to="/" replace />} />
+          <Route path="/shop" element={<ShopResults />} />
           <Route path="/product/:id" element={<ProductDetails />} />
           <Route path="/cart" element={<Cart />} />
           <Route path="/checkout" element={<Checkout />} />
@@ -89,6 +97,7 @@ const AppRoutes = () => {
           <Route path="/category" element={<CategoryDetail />} />
           <Route path="/about" element={<About />} />
           <Route path="/track-order" element={<TrackOrder />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </div>
     </Suspense>

@@ -112,6 +112,8 @@ export const getOrders = () => {
   return api.get("/orders");
 };
 
+export const cancelOrder = (id: number | string) => api.put(`/orders/${id}`, { status: "cancelled" });
+
 export interface CustomSizeStatusHistory {
   id: number;
   request_id: number;
@@ -152,11 +154,15 @@ export interface CustomSizeRequestRecord {
   customer_decided_at?: string | null;
   customer_rejection_reason?: string | null;
   quotation_sent_at?: string | null;
+  quotation_expired?: boolean;
   order_id?: number | null;
   created_at: string;
   updated_at?: string;
   status_history?: CustomSizeStatusHistory[];
 }
+
+// Sent after a request changed, so that the notifications follow at once.
+export const CUSTOM_REQUESTS_CHANGED = "custom-requests:changed";
 
 export const getCustomSizeRequests = () => api.get("/custom-size-requests/admin");
 export const reviewCustomSizeRequest = (id: number, data?: { admin_remarks?: string }) =>
@@ -286,6 +292,9 @@ export interface ProductReview {
   status: "pending" | "approved" | "hidden";
   created_at: string;
 }
+
+// Dispatched on window after a review is moderated, so the notification bell updates at once.
+export const REVIEWS_CHANGED = "reviews:changed";
 
 export const getReviews = (params: { product_id?: number; status?: string } = {}) =>
   api.get("/reviews", { params });

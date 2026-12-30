@@ -1,6 +1,7 @@
 
 import { Router } from "express";
 import { requirePermission } from "../middleware/staff";
+import { publicCache } from "../utils/cache";
 import {
   getWebsiteSettingsForAdmin,
   getWebsiteSettings,
@@ -17,11 +18,11 @@ import {
 
 const router = Router();
 
-router.get("/", getWebsiteSettings);
+router.get("/", publicCache, getWebsiteSettings);
 router.get("/admin", requirePermission("website-control"), getWebsiteSettingsForAdmin);
 router.put("/", requirePermission("website-control"), updateWebsiteSetting);
 
-router.get("/hero-banners", getHeroBanners);
+router.get("/hero-banners", publicCache, getHeroBanners);
 router.get("/hero-banners/admin", requirePermission("website-control"), getHeroBannersForAdmin);
 router.post("/hero-banners", requirePermission("website-control"), addHeroBanner);
 router.put("/hero-banners/:id", requirePermission("website-control"), updateHeroBanner);

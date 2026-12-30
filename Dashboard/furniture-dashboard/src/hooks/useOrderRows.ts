@@ -39,6 +39,7 @@ export interface OrderRow {
   amountValue: number;
   status: string;
   payment: string;
+  createdAt: string;
   orderDate: string;
   createdAgeDays: number;
   createdAgeLabel: string;
@@ -112,6 +113,7 @@ const toRow = (order: ApiOrder, shipment?: ApiShipment): OrderRow => {
     amountValue: Number(order.total_amount || 0),
     status: (order.status || "pending").toLowerCase(),
     payment: paymentLabel(order.payment_status),
+    createdAt: order.created_at,
     orderDate: formatDate(order.created_at),
     createdAgeDays: days,
     createdAgeLabel: ageLabel(days),
@@ -127,6 +129,12 @@ const toRow = (order: ApiOrder, shipment?: ApiShipment): OrderRow => {
   };
 };
 
+export const matchesOrderSearch = (row: OrderRow, search: string) => {
+  const query = search.trim().toLowerCase();
+  return !query || [row.id, row.customer, row.product, row.trackingId]
+    .some((value) => value.toLowerCase().includes(query));
+};
+
 // Loads live orders (plus their shipment details) and keeps only the given statuses.
 export function useOrderRows(statuses: string[]) {
   const [rows, setRows] = useState<OrderRow[]>([]);
@@ -140,10 +148,9 @@ export function useOrderRows(statuses: string[]) {
   useEffect(() => {
     let cancelled = false;
 
-    const load = async () => {
+    const load = async (silent = false) => {
       try {
-        setLoading(true);
-        setError("");
+        if (!silent) setLoading(true);
 
         const [ordersResponse, shipmentsResponse] = await Promise.all([
           getOrders(),
@@ -164,6 +171,7 @@ export function useOrderRows(statuses: string[]) {
         const wanted = statusKey.split(",");
 
         if (!cancelled) {
+          setError("");
           setTotalOrders(orders.length);
           setRows(
             orders
@@ -173,19 +181,24 @@ export function useOrderRows(statuses: string[]) {
         }
       } catch (err) {
         console.error("Failed to load orders:", err);
-        if (!cancelled) {
+        // A failed background refresh keeps the rows already on screen.
+        if (!cancelled && !silent) {
           setRows([]);
           setError("Unable to load orders. Please try again.");
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && !silent) setLoading(false);
       }
     };
 
-    load();
+    void load();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load(true);
+    }, 30_000);
 
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
   }, [statusKey]);
 

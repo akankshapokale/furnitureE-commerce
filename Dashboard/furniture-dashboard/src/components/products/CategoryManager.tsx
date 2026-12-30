@@ -138,7 +138,6 @@ const CategoryManager = ({ onClose, onChanged, fullPage = false }: CategoryManag
         <div className="flex items-center justify-between border-b border-gray-100 px-6 py-4">
           <div>
             <h2 className="text-lg font-bold text-slate-900">{fullPage ? "Categories Master" : "Categories"}</h2>
-            <p className="text-xs text-slate-500">Organise products into categories and sub-categories</p>
           </div>
           {!fullPage && <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100" aria-label="Close">
             <X size={18} />

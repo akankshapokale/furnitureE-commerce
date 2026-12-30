@@ -166,7 +166,7 @@ const Login = () => {
     margin: 0;
     font-family: inherit;
     font-size: clamp(36px, 4vw, 58px);
-    font-weight: 400;
+    font-weight: 700;
     line-height: 1.05;
   }
 

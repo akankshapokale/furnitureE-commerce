@@ -390,7 +390,9 @@ const CategoryDetail = () => {
         images: [image],
       }));
     });
-    return catalogError ? currentCategory.products : storageCabinetCards;
+    // Seating only ever shows products and photos managed in the dashboard.
+    if (catalogError) return currentCategory.id === "seating-solutions" ? [] : currentCategory.products;
+    return storageCabinetCards;
   }, [catalogRows, currentCategory, catalogError]);
 
   const categorySubcategoryOptions = useMemo(() => {
@@ -819,7 +821,7 @@ const CategoryDetail = () => {
     const baseCardImage = product.id === 705 && !productColors[product.id]
       ? "/images-webp/cupboard4.webp"
       : activeColor ? getCardColorImage(product, activeColor) : product.image;
-    const localFallbackImage = currentCategory.products.find((item) => item.id === product.id)?.image ||
+    const localFallbackImage = currentCategory.id === "seating-solutions" ? "" : currentCategory.products.find((item) => item.id === product.id)?.image ||
       (product.subcategoryId === "office-chair" ? "/images-webp/officechair1.webp" :
         product.subcategoryId === "boss-chair" ? "/images-webp/bosschair1.webp" :
           product.category === "Seating Solutions" ? "/images-webp/chair1.webp" :
@@ -904,10 +906,10 @@ const CategoryDetail = () => {
                 alt={activeColor ? `${product.name} in ${activeColor.name}` : product.name}
                 className={`product-img product-img-primary ${secondaryImage ? "has-hover-image" : ""}`}
                 loading="lazy"
-                onError={(event) => {
+                onError={localFallbackImage ? (event) => {
                   const fallbackUrl = new URL(localFallbackImage, window.location.href).href;
                   if (event.currentTarget.src !== fallbackUrl) event.currentTarget.src = localFallbackImage;
-                }}
+                } : undefined}
               />
             )}
             {secondaryImage && (
@@ -1393,7 +1395,7 @@ const CategoryDetail = () => {
                 aria-label={`View ${subcategory.name} products`}
               >
                 <span className="subcategory-category-image">
-                  <img src={subcategory.image} alt="" loading="lazy" decoding="async" />
+                  <LazyImage src={subcategory.image} alt="" width={400} />
                 </span>
                 <span className="subcategory-category-name">{subcategory.name}</span>
               </button>
@@ -1541,7 +1543,7 @@ const CategoryDetail = () => {
                 }}
               >
                 {modalImage && (
-                  <img
+                  <LazyImage
                     src={modalImage}
                     alt={
                       isRecolorableProduct(selectedProduct)

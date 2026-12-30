@@ -294,7 +294,7 @@ const ProductDetails = () => {
     ? []
     : product.variants.filter((variant) => variant.is_active && isSizeVariant(variant));
   const customSizeIsValid = [customDimensions.length, customDimensions.width, customDimensions.height]
-    .every((value) => value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) > 0);
+    .every((value) => value.trim() !== "" && Number(value) > 0 && Number(value) <= 10000);
   const customDimensionLabel = `${customDimensions.length} x ${customDimensions.width} x ${customDimensions.height}`;
   const selectedDimensionOption = dimensionSizeOptions.length > 0
     ? selectedDimension || dimensionSizeOptions[0]
@@ -599,14 +599,15 @@ const ProductDetails = () => {
                       <label key={dimension}>
                         <span>{dimension[0].toUpperCase() + dimension.slice(1)} (cm) *</span>
                         <input
-                          type="number"
-                          min="1"
-                          step="1"
+                          type="text"
                           inputMode="decimal"
+                          autoComplete="off"
                           placeholder={`Enter ${dimension}`}
                           value={customDimensions[dimension]}
                           onChange={(event) => {
-                            const val = event.target.value;
+                            // Digits with at most two decimals; anything else typed or pasted is dropped.
+                            const val = event.target.value.replace(/[^\d.]/g, "");
+                            if (!/^\d{0,5}(\.\d{0,2})?$/.test(val)) return;
                             setCustomDimensions((current) => ({ ...current, [dimension]: val }));
                             if (fieldErrors[dimension]) {
                               setFieldErrors((curr) => {
@@ -649,7 +650,8 @@ const ProductDetails = () => {
                           padding: "8px 10px",
                           border: fieldErrors.additional_requirements ? "1px solid #b42318" : "1px solid #d9d5ce",
                           font: "inherit",
-                          fontSize: 13,
+                          fontSize: 14,
+                          fontWeight: 400,
                           boxSizing: "border-box",
                         }}
                       />
@@ -659,7 +661,7 @@ const ProductDetails = () => {
                             {fieldErrors.additional_requirements}
                           </span>
                         ) : <span />}
-                        <span style={{ fontSize: 11, color: "#8a857e" }}>{additionalRequirements.length}/1000</span>
+                        <span style={{ fontSize: 11, fontWeight: 400, color: "#8a857e" }}>{additionalRequirements.length}/1000</span>
                       </div>
                     </label>
 
@@ -668,7 +670,7 @@ const ProductDetails = () => {
                   <button type="button" className="pd-dark-btn pd-submit-custom-size" onClick={handleSubmitCustomSize} disabled={customRequestState.loading}>
                     {customRequestState.loading ? "Submitting..." : "Submit Custom Size"}
                   </button>
-                  {customRequestState.message && <p role="status" style={{ color: customRequestState.error ? "#b42318" : "#18794e", marginTop: 8 }}>{customRequestState.message}</p>}
+                  {customRequestState.message && <p role="status" className={`pd-custom-size-message ${customRequestState.error ? "error" : ""}`}>{customRequestState.message}</p>}
                   </>
                 )}
               </div>
@@ -801,11 +803,10 @@ const ProductDetails = () => {
         {dimensionsImage && (
           <div className="pd-product-data-grid">
             <section id="dimensions" className="pd-section pd-data-panel pd-dimensions-panel">
-              <img
+              <LazyImage
                 className="pd-dimensions-image"
                 src={dimensionsImage.image_url}
                 alt={dimensionsImage.alt_text || `${product.name} dimensions`}
-                loading="lazy"
               />
             </section>
             {product.specifications.length > 0 && (

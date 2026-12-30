@@ -11,6 +11,7 @@ import {
   updateReview,
   type ProductReview,
   API_ORIGIN,
+  REVIEWS_CHANGED,
   getMediaUrl,
 } from "../../services/api";
 
@@ -76,6 +77,7 @@ const ReviewsManager = ({ productId }: { productId: number }) => {
     try {
       setError("");
       await action();
+      window.dispatchEvent(new Event(REVIEWS_CHANGED));
       await load();
     } catch (err) {
       setError(apiError(err, fallback));
@@ -87,7 +89,8 @@ const ReviewsManager = ({ productId }: { productId: number }) => {
 
     if (!form.reviewer_name.trim()) return setError("Customer name is required");
     if (!Number.isInteger(form.rating) || form.rating < 1 || form.rating > 5) return setError("Rating must be a whole number from 1 to 5.");
-    if (!form.comment.trim()) return setError("Review description is required");
+    // Customers may leave only a star rating, so a review being edited can have no description.
+    if (editingId === null && !form.comment.trim()) return setError("Review description is required");
     if (!form.review_date || Number.isNaN(new Date(`${form.review_date}T12:00:00`).getTime())) return setError("Choose a valid review date");
 
     try {
@@ -107,6 +110,7 @@ const ReviewsManager = ({ productId }: { productId: number }) => {
       };
       if (editingId !== null) await updateReview(editingId, reviewData);
       else await createReview(reviewData);
+      window.dispatchEvent(new Event(REVIEWS_CHANGED));
       setForm(emptyForm);
       setAdding(false);
       setEditingId(null);
@@ -206,7 +210,7 @@ const ReviewsManager = ({ productId }: { productId: number }) => {
             </select></label>
           </div>
           <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Review title (optional)" className={input} />
-          <label className="block text-xs font-semibold text-slate-600">Review Description<textarea required value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} placeholder="Write the customer review" rows={3} className={`${input} mt-1.5`} /></label>
+          <label className="block text-xs font-semibold text-slate-600">Review Description<textarea required={editingId === null} value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} placeholder="Write the customer review" rows={3} className={`${input} mt-1.5`} /></label>
           <div className="relative">
             <label className="mb-1.5 block text-xs font-semibold text-slate-600">Review Date</label>
             <button type="button" aria-expanded={reviewCalendarOpen} onClick={() => {

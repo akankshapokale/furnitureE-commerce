@@ -16,6 +16,9 @@ import {
   Wallet,
 } from "lucide-react";
 
+import StatCard from "../components/common/StatCard";
+import { exportExcel } from "../utils/exportExcel";
+
 type Customer = {
   id: number;
   name: string;
@@ -67,6 +70,13 @@ const customerCode = (customer: Customer) => customer.id < 0
   ? `GUEST-${String(Math.abs(customer.id)).padStart(3, "0")}`
   : `CUS-${String(customer.id).padStart(3, "0")}`;
 
+const isNewThisMonth = (customer: Customer) => {
+  if (!customer.created_at) return false;
+  const created = new Date(customer.created_at);
+  const now = new Date();
+  return created.getMonth() === now.getMonth() && created.getFullYear() === now.getFullYear();
+};
+
 const Customers = () => {
   const { isAdmin } = useAuth();
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -75,8 +85,7 @@ const Customers = () => {
   const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
-  const [statusFilter] = useState("All Status");
-  const [sortBy] = useState("Newest First");
+  const [view, setView] = useState<"all" | "active" | "new" | "spend">("all");
   const [showAddCustomer, setShowAddCustomer] = useState(false);
   const [savingCustomer, setSavingCustomer] = useState(false);
   const [formError, setFormError] = useState("");
@@ -242,9 +251,7 @@ const Customers = () => {
   };
 
   const handleDownloadCustomerDetails = (customer: Customer) => {
-    const escapeCsv = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-    const rows = [
-      ["Field", "Customer details"],
+    const rows: [string, string][] = [
       ["Customer ID", customerCode(customer)],
       ["Name", customer.name],
       ["Email", customer.email],
@@ -252,16 +259,18 @@ const Customers = () => {
       ["Status", getCustomerStatus(customer)],
       ["Joined", customer.created_at ? new Date(customer.created_at).toLocaleDateString("en-IN") : ""],
       ["Profile address", customerAddress(customer)],
-      ["Orders", customer.orders || 0],
+      ["Orders", String(customer.orders || 0)],
       ["Total amount spent", formatSpent(customer.spent || 0)],
     ];
-    const csv = rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `customer-${String(customer.id).padStart(3, "0")}-details.csv`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void exportExcel({
+      name: `customer-${String(customer.id).padStart(3, "0")}-details`,
+      sheet: "Customer",
+      rows,
+      columns: [
+        { header: "Field", width: 24, value: ([field]) => field },
+        { header: "Customer details", width: 50, value: ([, detail]) => detail },
+      ],
+    });
   };
 
   useEffect(() => {
@@ -283,17 +292,7 @@ const Customers = () => {
 
   const totalCustomerSpend = customers.reduce((sum, customer) => sum + (customer.spent || 0), 0);
 
-  const newCustomers = customers.filter((customer) => {
-    if (!customer.created_at) return false;
-
-    const createdDate = new Date(customer.created_at);
-    const now = new Date();
-
-    return (
-      createdDate.getMonth() === now.getMonth() &&
-      createdDate.getFullYear() === now.getFullYear()
-    );
-  }).length;
+  const newCustomers = customers.filter(isNewThisMonth).length;
 
   const filteredCustomers = useMemo(() => {
     let result = [...customers];
@@ -311,17 +310,19 @@ const Customers = () => {
       });
     }
 
-    // Status filter
-    if (statusFilter === "Active") {
+    // Selected summary card
+    if (view === "active") {
       result = result.filter((customer) => customer.is_active);
     }
 
-    if (statusFilter === "Inactive") {
-      result = result.filter((customer) => !customer.is_active);
+    if (view === "new") {
+      result = result.filter(isNewThisMonth);
     }
 
     // Sorting
-    if (sortBy === "Newest First") {
+    if (view === "spend") {
+      result.sort((a, b) => (b.spent || 0) - (a.spent || 0));
+    } else {
       result.sort(
         (a, b) =>
           new Date(b.created_at).getTime() -
@@ -329,16 +330,8 @@ const Customers = () => {
       );
     }
 
-    if (sortBy === "Most Orders") {
-      result.sort((a, b) => (b.orders || 0) - (a.orders || 0));
-    }
-
-    if (sortBy === "Highest Spent") {
-      result.sort((a, b) => (b.spent || 0) - (a.spent || 0));
-    }
-
     return result;
-  }, [customers, search, statusFilter, sortBy]);
+  }, [customers, search, view]);
 
   const formatSpent = (amount: number = 0) => {
     return `₹${amount.toLocaleString("en-IN")}`;
@@ -359,10 +352,6 @@ const Customers = () => {
             <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
               Customers
             </h1>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Live customer accounts and purchase activity · updates automatically
-            </p>
           </div>
 
           <button
@@ -379,7 +368,7 @@ const Customers = () => {
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
 
           {/* Total */}
-          <div className="border border-gray-200 bg-white p-5">
+          <StatCard active={view === "all"} onClick={() => { setView("all"); setSearch(""); }} className="border border-gray-200 bg-white p-5">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -399,10 +388,10 @@ const Customers = () => {
             <p className="mt-4 text-xs text-slate-400">
               Registered customers
             </p>
-          </div>
+          </StatCard>
 
           {/* Active */}
-          <div className="border border-gray-200 bg-white p-5">
+          <StatCard active={view === "active"} onClick={() => { setView("active"); setSearch(""); }} className="border border-gray-200 bg-white p-5">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -422,10 +411,10 @@ const Customers = () => {
             <p className="mt-4 text-xs text-slate-400">
               Currently active
             </p>
-          </div>
+          </StatCard>
 
           {/* New */}
-          <div className="border border-gray-200 bg-white p-5">
+          <StatCard active={view === "new"} onClick={() => { setView("new"); setSearch(""); }} className="border border-gray-200 bg-white p-5">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -445,10 +434,10 @@ const Customers = () => {
             <p className="mt-4 text-xs text-slate-400">
               Added this period
             </p>
-          </div>
+          </StatCard>
 
           {/* Lifetime spend */}
-          <div className="border border-gray-200 bg-white p-5">
+          <StatCard active={view === "spend"} onClick={() => { setView("spend"); setSearch(""); }} className="border border-gray-200 bg-white p-5">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">Customer Spend</p>
@@ -464,7 +453,7 @@ const Customers = () => {
             </div>
 
             <p className="mt-4 text-xs text-slate-400">Paid orders to date</p>
-          </div>
+          </StatCard>
         </div>
 
         {/* Filters */}
@@ -495,10 +484,6 @@ const Customers = () => {
               <h2 className="text-lg font-bold text-slate-900">
                 Customer List
               </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Customer accounts and purchase activity
-              </p>
             </div>
 
             <span className="w-fit rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
@@ -732,7 +717,6 @@ const Customers = () => {
         }}>
           <form onSubmit={handleCreateCustomer} className="w-full max-w-lg bg-white p-6 shadow-xl" aria-labelledby="add-customer-title">
             <h2 id="add-customer-title" className="text-xl font-bold text-slate-900">Add customer</h2>
-            <p className="mt-1 text-sm text-slate-500">Enter the customer profile and delivery details.</p>
             <div className="mt-5 grid max-h-[65vh] gap-4 overflow-y-auto pr-1 sm:grid-cols-2">
               <label className="text-sm font-medium text-slate-700">First name
                 <input name="firstName" required autoComplete="given-name" className="mt-1 h-10 w-full rounded-lg border border-gray-200 px-3 font-normal outline-none focus:border-green-500" />

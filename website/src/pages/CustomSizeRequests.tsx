@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/authContext";
 import AccountLayout from "../components/AccountLayout";
+import LazyImage from "../components/common/LazyImage";
+import { resolveCmsImage } from "../services/media";
 import {
   decideCustomSizeQuotation,
   getMyCustomSizeRequests,
@@ -24,6 +26,10 @@ const formatPrice = (val: string | number | null | undefined) => {
   const num = Number(val);
   return Number.isFinite(num) ? `₹${num.toLocaleString("en-IN")}` : "—";
 };
+
+// What is charged at checkout: the quoted amount with its additional charges.
+const quotationTotal = (request: CustomSizeRequest) =>
+  Math.round((Number(request.quotation_amount ?? 0) + Number(request.additional_charges ?? 0)) * 100) / 100;
 
 const formatDate = (val?: string | null) => {
   if (!val) return "—";
@@ -80,7 +86,7 @@ export default function CustomSizeRequests() {
     setError("");
     setMessage("");
     try {
-      const response = await decideCustomSizeQuotation(token, request.id, decision, reason);
+      const response = await decideCustomSizeQuotation(token, request.id, decision, reason, request.quotation_sent_at);
       setRequests((current) =>
         current.map((item) => (item.id === request.id ? response.data : item))
       );
@@ -145,7 +151,7 @@ export default function CustomSizeRequests() {
             {requests.map((request) => {
               const badge = STATUS_BADGES[request.status] || STATUS_BADGES.Pending;
               const isBusy = busyId === request.id;
-              const canDecide = request.status === "Quotation Sent" && !request.customer_decision;
+              const canDecide = request.status === "Quotation Sent" && !request.customer_decision && !request.quotation_expired;
 
               return (
                 <article
@@ -161,7 +167,7 @@ export default function CustomSizeRequests() {
                   {/* Card Header */}
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
                     <div>
-                      <span style={{ fontFamily: "monospace", fontSize: 12, fontWeight: 700, color: "#4f46e5" }}>
+                      <span style={{ fontFamily: "inherit", fontSize: 12, fontWeight: 700, color: "#4f46e5" }}>
                         {request.request_id}
                       </span>
                       <h2 style={{ fontSize: 18, fontWeight: 700, color: "#111827", margin: "4px 0 0" }}>
@@ -202,8 +208,9 @@ export default function CustomSizeRequests() {
                     }}
                   >
                     {request.product_image && (
-                      <img
-                        src={request.product_image}
+                      <LazyImage
+                        width={200}
+                        src={resolveCmsImage(request.product_image) ?? request.product_image}
                         alt={request.product_name}
                         style={{ width: 64, height: 64, objectFit: "contain", background: "#fff", borderRadius: 6, border: "1px solid #e5e7eb" }}
                       />
@@ -243,7 +250,7 @@ export default function CustomSizeRequests() {
                             Official Quotation
                           </span>
                           <div style={{ fontSize: 22, fontWeight: 800, color: "#312e81" }}>
-                            {formatPrice(request.quotation_amount)}
+                            {formatPrice(quotationTotal(request))}
                           </div>
                         </div>
 
@@ -254,9 +261,9 @@ export default function CustomSizeRequests() {
                         )}
                       </div>
 
-                      {request.additional_charges && Number(request.additional_charges) > 0 && (
+                      {Number(request.additional_charges ?? 0) > 0 && (
                         <p style={{ margin: "4px 0 0", fontSize: 13, color: "#4b5563" }}>
-                          Additional Charges: {formatPrice(request.additional_charges)}
+                          {formatPrice(request.quotation_amount)} + {formatPrice(request.additional_charges)} additional charges
                         </p>
                       )}
 
@@ -348,6 +355,10 @@ export default function CustomSizeRequests() {
                           ✕ Reject Quotation
                         </button>
                       </div>
+                    ) : request.quotation_expired ? (
+                      <span style={{ fontSize: 13, color: "#9f1239", fontWeight: 600 }}>
+                        This quotation has expired. Please <Link to="/contact" style={{ textDecoration: "underline" }}>contact us</Link> for a revised one.
+                      </span>
                     ) : (
                       <div />
                     )}
@@ -364,7 +375,7 @@ export default function CustomSizeRequests() {
                                 id: request.product_id!,
                                 name: request.product_name,
                                 category: "Custom Furniture",
-                                price: Number(request.quotation_amount),
+                                price: quotationTotal(request),
                                 quantity: 1,
                                 variantName: `Custom size request ${request.request_id}: ${request.length_cm} × ${request.width_cm} × ${request.height_cm} CM`,
                                 image: request.product_image || "",

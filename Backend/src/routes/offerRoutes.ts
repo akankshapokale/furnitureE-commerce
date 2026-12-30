@@ -1,5 +1,6 @@
 
 import { Router } from "express";
+import { numericId } from "../middleware/http";
 import { requirePermission } from "../middleware/staff";
 import {
   getOffers,
@@ -9,6 +10,8 @@ import {
 } from "../controllers/offerController";
 
 const router = Router();
+
+router.param("id", numericId);
 
 router.get("/", getOffers);
 router.post("/", requirePermission("website-control"), createOffer);

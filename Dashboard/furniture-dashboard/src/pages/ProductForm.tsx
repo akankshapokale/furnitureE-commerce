@@ -170,7 +170,9 @@ const ProductForm = ({ drawer = false }: { drawer?: boolean }) => {
   const saveLock = useRef(false);
   const [ratingError, setRatingError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [activeTab, setActiveTab] = useState<(typeof EDIT_TABS)[number]["id"]>("basic-information");
+  const [activeTab, setActiveTab] = useState<(typeof EDIT_TABS)[number]["id"]>(() =>
+    new URLSearchParams(window.location.search).get("tab") === "reviews" ? "reviews" : "basic-information"
+  );
   const [imageUrl, setImageUrl] = useState("");
   const [hoverImageUrl, setHoverImageUrl] = useState("");
   const [uploadTarget, setUploadTarget] = useState<"primary" | "hover">("primary");

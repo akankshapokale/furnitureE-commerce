@@ -103,13 +103,7 @@ const Sidebar = ({ onClose }: SidebarProps) => {
     }
 
     if (itemPath === "/orders") {
-      return (
-        currentPath === "/orders" ||
-        (currentPath.startsWith("/orders/") &&
-          !["/orders/pending", "/orders/processing", "/orders/dispatched", "/orders/delivered", "/orders/returns"].some((prefix) =>
-            currentPath.startsWith(prefix)
-          ))
-      );
+      return currentPath === "/orders" || currentPath.startsWith("/orders/");
     }
 
     if (itemPath === "/people") {
@@ -117,7 +111,7 @@ const Sidebar = ({ onClose }: SidebarProps) => {
     }
 
     if (itemPath === "/payments") {
-      return currentPath === "/payments" && !location.search;
+      return currentPath === "/payments";
     }
 
     return currentPath === itemPath || currentPath.startsWith(itemPath + "/");

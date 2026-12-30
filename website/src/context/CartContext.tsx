@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { onSavedItemsChanged, readSavedItems } from "./savedItems";
 
 export interface CartProduct {
   id: number;
@@ -35,6 +36,7 @@ interface CartContextType {
   removeFromCart: (id: number, variantId?: number, variantName?: string) => void;
   increaseQuantity: (id: number, variantId?: number, variantName?: string) => void;
   decreaseQuantity: (id: number, variantId?: number, variantName?: string) => void;
+  updatePrices: (prices: ServerPrice[]) => void;
   clearCart: () => void;
 }
 
@@ -42,29 +44,30 @@ const CartContext = createContext<CartContextType | undefined>(
   undefined
 );
 
+export interface ServerPrice {
+  product_id: number;
+  variant_id: number | null;
+  variant_name: string | null;
+  unit_price: number;
+}
+
+export const withServerPrice = <T extends CartProduct>(item: T, prices: ServerPrice[]): T => {
+  const match = prices.find(
+    (price) =>
+      price.product_id === item.id &&
+      price.variant_id === (item.variantId ?? null) &&
+      price.variant_name === (item.variantName ?? null)
+  );
+  return match ? { ...item, price: match.unit_price } : item;
+};
+
 const CART_STORAGE_KEY = "furniture_cart";
 
-const readSavedCart = (): CartProduct[] => {
-  try {
-    const savedCart = localStorage.getItem(CART_STORAGE_KEY);
-    if (!savedCart) return [];
-
-    const parsed: unknown = JSON.parse(savedCart);
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is CartProduct =>
-          item && typeof item === "object" &&
-          typeof item.id === "number" &&
-          typeof item.name === "string" &&
-          typeof item.category === "string" &&
-          typeof item.price === "number" &&
-          typeof item.image === "string" &&
-          typeof item.quantity === "number" && item.quantity > 0,
-        )
-      : [];
-  } catch {
-    return [];
-  }
-};
+const readSavedCart = (): CartProduct[] | null =>
+  readSavedItems(CART_STORAGE_KEY)?.map((item) => ({
+    ...item,
+    quantity: Math.max(1, Math.floor(Number(item.quantity)) || 1),
+  })) ?? null;
 
 const saveCart = (items: CartProduct[]) => {
   try {
@@ -79,7 +82,7 @@ export const CartProvider = ({
 }: {
   children: ReactNode;
 }) => {
-  const [cartItems, setCartItems] = useState<CartProduct[]>(readSavedCart);
+  const [cartItems, setCartItems] = useState<CartProduct[]>(() => readSavedCart() ?? []);
 
   const [isCartOpen, setIsCartOpen] = useState(
     // Once the cart panel is in use it stays: reopen it on load if there are items
@@ -94,6 +97,16 @@ export const CartProvider = ({
   useEffect(() => {
     saveCart(cartItems);
   }, [cartItems]);
+
+  /* Another tab may have changed the cart: take over its version instead of overwriting it */
+  useEffect(
+    () =>
+      onSavedItemsChanged(CART_STORAGE_KEY, () => {
+        const saved = readSavedCart();
+        if (saved) setCartItems(saved);
+      }),
+    []
+  );
 
   /* Add product */
   const addToCart = (
@@ -169,6 +182,11 @@ export const CartProvider = ({
     );
   };
 
+  /* Prices confirmed by the server at checkout */
+  const updatePrices = (prices: ServerPrice[]) => {
+    setCartItems((currentItems) => currentItems.map((item) => withServerPrice(item, prices)));
+  };
+
   /* Clear cart */
   const clearCart = () => {
     setCartItems([]);
@@ -204,6 +222,7 @@ export const CartProvider = ({
         removeFromCart,
         increaseQuantity,
         decreaseQuantity,
+        updatePrices,
         clearCart,
       }}
     >

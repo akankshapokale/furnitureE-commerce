@@ -1,6 +1,22 @@
 import { randomBytes } from "crypto";
 import { Request, Response } from "express";
 import { pool } from "../config/db";
+import { mailDecision, mailNewRequest, mailQuotation } from "../utils/mail";
+
+// The shop's calendar day: a quotation stays valid until the end of its validity date in India.
+const TODAY = `(NOW() AT TIME ZONE 'Asia/Kolkata')::date`;
+
+// validity_date goes out as plain text: as a Date it would shift by a day between time zones.
+const REQUEST_FIELDS = `csr.*, csr.validity_date::text AS validity_date,
+        (csr.status = 'Quotation Sent' AND COALESCE(csr.validity_date < ${TODAY}, FALSE)) AS quotation_expired,
+        COALESCE(
+          (SELECT json_agg(h ORDER BY h.created_at ASC)
+           FROM custom_size_request_history h
+           WHERE h.request_id = csr.id), '[]'::json
+        ) AS status_history`;
+
+const findRequest = async (id: unknown, db: { query: typeof pool.query } = pool) =>
+  (await db.query(`SELECT ${REQUEST_FIELDS} FROM custom_size_requests csr WHERE csr.id = $1`, [id])).rows[0];
 
 // Helper to record history in custom_size_request_history
 async function recordHistory(
@@ -77,7 +93,7 @@ export const createCustomSizeRequest = async (req: Request, res: Response) => {
     const cleanExtMatch = trimmed.match(/\.([a-zA-Z0-9]+)(?:\?|#|$)/);
     const ext = cleanExtMatch ? cleanExtMatch[1].toLowerCase() : "";
     const allowedExts = ["jpg", "jpeg", "png", "webp"];
-    if (!allowedExts.includes(ext) && !trimmed.startsWith("data:image/")) {
+    if (!allowedExts.includes(ext) || !/^(https:\/\/|\/uploads\/)/.test(trimmed) || trimmed.length > 2048) {
       errors.reference_image = "Reference image must be a valid JPG, JPEG, PNG, or WEBP file.";
     } else {
       refImage = trimmed;
@@ -172,6 +188,8 @@ export const createCustomSizeRequest = async (req: Request, res: Response) => {
       `Submitted custom dimensions: ${created.length_cm} × ${created.width_cm} × ${created.height_cm} ${created.measurement_unit}`
     );
 
+    await mailNewRequest(created);
+
     return res.status(201).json({
       success: true,
       message: "Custom size request submitted successfully.",
@@ -189,12 +207,7 @@ export const createCustomSizeRequest = async (req: Request, res: Response) => {
 export const getMyCustomSizeRequests = async (req: Request, res: Response) => {
   try {
     const result = await pool.query(
-      `SELECT csr.*,
-        COALESCE(
-          (SELECT json_agg(h ORDER BY h.created_at ASC)
-           FROM custom_size_request_history h
-           WHERE h.request_id = csr.id), '[]'::json
-        ) AS status_history
+      `SELECT ${REQUEST_FIELDS}
        FROM custom_size_requests csr
        WHERE csr.customer_id = $1
        ORDER BY csr.created_at DESC`,
@@ -210,12 +223,7 @@ export const getMyCustomSizeRequests = async (req: Request, res: Response) => {
 export const getCustomSizeRequests = async (_req: Request, res: Response) => {
   try {
     const result = await pool.query(
-      `SELECT csr.*,
-        COALESCE(
-          (SELECT json_agg(h ORDER BY h.created_at ASC)
-           FROM custom_size_request_history h
-           WHERE h.request_id = csr.id), '[]'::json
-        ) AS status_history
+      `SELECT ${REQUEST_FIELDS}
        FROM custom_size_requests csr
        ORDER BY csr.created_at DESC`
     );
@@ -229,21 +237,11 @@ export const getCustomSizeRequests = async (_req: Request, res: Response) => {
 export const getCustomSizeRequestById = async (req: Request, res: Response) => {
   try {
     const id = req.params.id;
-    const isStaff = req.user && (req.user.role === "admin" || req.user.role === "staff");
+    const isStaff = req.user && (req.user.role === "admin" || req.user.role === "employee");
     const query = isStaff
-      ? `SELECT csr.*,
-          COALESCE(
-            (SELECT json_agg(h ORDER BY h.created_at ASC)
-             FROM custom_size_request_history h
-             WHERE h.request_id = csr.id), '[]'::json
-          ) AS status_history
+      ? `SELECT ${REQUEST_FIELDS}
          FROM custom_size_requests csr WHERE csr.id = $1`
-      : `SELECT csr.*,
-          COALESCE(
-            (SELECT json_agg(h ORDER BY h.created_at ASC)
-             FROM custom_size_request_history h
-             WHERE h.request_id = csr.id), '[]'::json
-          ) AS status_history
+      : `SELECT ${REQUEST_FIELDS}
          FROM custom_size_requests csr WHERE csr.id = $1 AND csr.customer_id = $2`;
 
     const params = isStaff ? [id] : [id, req.user!.id];
@@ -303,7 +301,7 @@ export const reviewCustomSizeRequest = async (req: Request, res: Response) => {
     return res.json({
       success: true,
       message: "Request marked as Under Review.",
-      data: updated
+      data: await findRequest(updated.id)
     });
   } catch (error) {
     console.error("Review custom size request error:", error);
@@ -311,7 +309,8 @@ export const reviewCustomSizeRequest = async (req: Request, res: Response) => {
   }
 };
 
-// Admin Action 2: Send Quotation (Under Review -> Quotation Sent)
+// Admin Action 2: Send Quotation (Under Review -> Quotation Sent), or a revised one
+// after the customer rejected it or let it expire.
 export const sendCustomSizeQuotation = async (req: Request, res: Response) => {
   const {
     quotation_amount,
@@ -348,19 +347,25 @@ export const sendCustomSizeQuotation = async (req: Request, res: Response) => {
     }
     // Date only string YYYY-MM-DD
     validDate = parsed.toISOString().slice(0, 10);
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    if (validDate < today) {
+      return res.status(400).json({ success: false, message: "Validity date cannot be in the past." });
+    }
   }
 
   try {
-    const existingResult = await pool.query(`SELECT * FROM custom_size_requests WHERE id = $1`, [req.params.id]);
-    const existing = existingResult.rows[0];
+    const existing = await findRequest(req.params.id);
     if (!existing) {
       return res.status(404).json({ success: false, message: "Custom size request not found." });
     }
 
-    if (existing.status !== "Under Review") {
+    const isRevision = existing.status === "Rejected" || existing.quotation_expired;
+    if (existing.status !== "Under Review" && !isRevision) {
       return res.status(400).json({
         success: false,
-        message: `Quotation can only be sent when the request is 'Under Review'. Current status is ${existing.status}.`
+        message: existing.status === "Quotation Sent"
+          ? "The customer can still accept this quotation. A new one can be sent once it is rejected or has expired."
+          : `Quotation can only be sent when the request is 'Under Review'. Current status is ${existing.status}.`
       });
     }
 
@@ -376,10 +381,13 @@ export const sendCustomSizeQuotation = async (req: Request, res: Response) => {
            terms_and_conditions = $5,
            validity_date = $6,
            admin_remarks = COALESCE($7, admin_remarks),
+           customer_decision = NULL,
+           customer_decided_at = NULL,
+           customer_rejection_reason = NULL,
            quotation_sent_at = NOW(),
            updated_at = NOW()
-       WHERE id = $1
-       RETURNING *`,
+       WHERE id = $1 AND status = $8
+       RETURNING id`,
       [
         req.params.id,
         amount,
@@ -388,10 +396,14 @@ export const sendCustomSizeQuotation = async (req: Request, res: Response) => {
         terms,
         validDate,
         remarks || null,
+        existing.status,
       ]
     );
 
     const updated = result.rows[0];
+    if (!updated) {
+      return res.status(409).json({ success: false, message: "This request has just changed. Please refresh and try again." });
+    }
     const adminUser = req.user;
     await recordHistory(
       pool,
@@ -401,7 +413,7 @@ export const sendCustomSizeQuotation = async (req: Request, res: Response) => {
       "admin",
       adminUser?.id || null,
       ("Admin"),
-      remarks || `Quotation sent: ₹${amount.toLocaleString("en-IN")}`,
+      `${isRevision ? "Revised quotation" : "Quotation"} sent: ₹${(amount + addCharges).toLocaleString("en-IN")}${remarks ? `. ${remarks}` : ""}`,
       {
         quotation_amount: amount,
         additional_charges: addCharges,
@@ -409,10 +421,12 @@ export const sendCustomSizeQuotation = async (req: Request, res: Response) => {
       }
     );
 
+    const request = await findRequest(updated.id);
     return res.json({
       success: true,
       message: "Quotation has been successfully sent to the customer.",
-      data: updated
+      emailed: await mailQuotation(request, isRevision),
+      data: request
     });
   } catch (error) {
     console.error("Send custom size quotation error:", error);
@@ -477,7 +491,7 @@ export const updateCustomSizeRequest = async (req: Request, res: Response) => {
       ]
     );
 
-    return res.json({ success: true, message: "Custom size request updated.", data: result.rows[0] });
+    return res.json({ success: true, message: "Custom size request updated.", data: await findRequest(result.rows[0].id) });
   } catch (error) {
     console.error("Update custom size request error:", error);
     return res.status(500).json({ success: false, message: "Could not update the custom size request." });
@@ -486,17 +500,18 @@ export const updateCustomSizeRequest = async (req: Request, res: Response) => {
 
 // Customer Action: Accept or Reject Quotation (Quotation Sent -> Approved | Rejected)
 export const decideCustomSizeQuotation = async (req: Request, res: Response) => {
-  const { decision, reason } = req.body || {};
+  const { decision, reason, quotation_sent_at } = req.body || {};
   if (decision !== "Accepted" && decision !== "Rejected") {
     return res.status(400).json({ success: false, message: "Choose whether to accept or reject the quotation." });
   }
 
+  let decided;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
 
     const existingResult = await client.query(
-      `SELECT * FROM custom_size_requests WHERE id = $1 FOR UPDATE`,
+      `SELECT *, COALESCE(validity_date < ${TODAY}, FALSE) AS is_expired FROM custom_size_requests WHERE id = $1 FOR UPDATE`,
       [req.params.id]
     );
     const existing = existingResult.rows[0];
@@ -524,16 +539,21 @@ export const decideCustomSizeQuotation = async (req: Request, res: Response) => 
     }
 
     // Check validity date
-    if (existing.validity_date) {
-      const today = new Date().toISOString().slice(0, 10);
-      const valDate = new Date(existing.validity_date).toISOString().slice(0, 10);
-      if (today > valDate) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({
-          success: false,
-          message: "This quotation has expired. Please contact support to request a revised quotation."
-        });
-      }
+    if (existing.is_expired) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        success: false,
+        message: "This quotation has expired. Please contact support to request a revised quotation."
+      });
+    }
+
+    // A page left open may still show the previous quotation: decide only on the one that was seen.
+    if (quotation_sent_at && new Date(quotation_sent_at).getTime() !== new Date(existing.quotation_sent_at).getTime()) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        success: false,
+        message: "This quotation has been revised. Please refresh the page and review the new amount."
+      });
     }
 
     const nextStatus = decision === "Accepted" ? "Approved" : "Rejected";
@@ -541,14 +561,14 @@ export const decideCustomSizeQuotation = async (req: Request, res: Response) => 
 
     const updateResult = await client.query(
       `UPDATE custom_size_requests
-       SET customer_decision = $3,
-           status = $4,
-           customer_rejection_reason = $5,
+       SET customer_decision = $2,
+           status = $3,
+           customer_rejection_reason = $4,
            customer_decided_at = NOW(),
            updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
-      [existing.id, req.user!.id, decision, nextStatus, rejectionReason]
+      [existing.id, decision, nextStatus, rejectionReason]
     );
 
     const updated = updateResult.rows[0];
@@ -566,12 +586,7 @@ export const decideCustomSizeQuotation = async (req: Request, res: Response) => 
     );
 
     await client.query("COMMIT");
-
-    return res.json({
-      success: true,
-      message: decision === "Accepted" ? "Quotation accepted successfully." : "Quotation rejected.",
-      data: updated
-    });
+    decided = await findRequest(updated.id, client);
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("Decide custom size quotation error:", error);
@@ -579,4 +594,12 @@ export const decideCustomSizeQuotation = async (req: Request, res: Response) => 
   } finally {
     client.release();
   }
+
+  // Sent after the database connection is free again
+  await mailDecision(decided, decision === "Accepted");
+  return res.json({
+    success: true,
+    message: decision === "Accepted" ? "Quotation accepted successfully." : "Quotation rejected.",
+    data: decided
+  });
 };

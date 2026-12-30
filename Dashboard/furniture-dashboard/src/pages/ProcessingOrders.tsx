@@ -4,11 +4,15 @@ import {
   Clock3,
   Package,
   Truck,
-  MoreHorizontal,
+  Eye,
 } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { useOrderRows } from "../hooks/useOrderRows";
+import { PROCESSING_STATUSES } from "../utils/orderStatus";
+import { exportOrders } from "../utils/exportOrders";
+import StatCard from "../components/common/StatCard";
+import { matchesOrderSearch, useOrderRows } from "../hooks/useOrderRows";
 
 const paymentStyles: Record<string, string> = {
   Failed: "bg-red-50 text-red-700",
@@ -18,9 +22,15 @@ const paymentStyles: Record<string, string> = {
 };
 
 const ProcessingOrders = () => {
-  const { rows: processingOrders, loading, error } = useOrderRows(["processing"]);
+  const { rows: processingOrders, loading, error } = useOrderRows(PROCESSING_STATUSES);
   const readyToDispatch = processingOrders.filter((order) => order.payment === "Paid").length;
   const delayed = processingOrders.filter((order) => order.createdAgeDays > 2).length;
+
+  const [search, setSearch] = useState("");
+  const [view, setView] = useState<"all" | "ready" | "delayed">("all");
+  const visibleOrders = processingOrders.filter((order) =>
+    matchesOrderSearch(order, search) && (view === "all" || (view === "ready" ? order.payment === "Paid" : order.createdAgeDays > 2))
+  );
 
   return (
     <div className="min-h-screen bg-white">
@@ -32,14 +42,12 @@ const ProcessingOrders = () => {
             <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
               Processing Orders
             </h1>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Manage orders that are currently being processed
-            </p>
           </div>
 
           <button
             type="button"
+            onClick={() => exportOrders(visibleOrders, "processing-orders")}
+            disabled={loading || visibleOrders.length === 0}
             className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 text-sm font-semibold text-white transition hover:bg-green-700 sm:w-auto"
           >
             <Download className="h-4 w-4" />
@@ -51,7 +59,7 @@ const ProcessingOrders = () => {
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
 
           {/* Processing Orders */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <StatCard active={view === "all"} onClick={() => setView("all")} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -71,10 +79,10 @@ const ProcessingOrders = () => {
             <p className="mt-4 text-xs text-blue-600">
               Currently being processed
             </p>
-          </div>
+          </StatCard>
 
           {/* Ready to Dispatch */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <StatCard active={view === "ready"} onClick={() => setView("ready")} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -94,10 +102,10 @@ const ProcessingOrders = () => {
             <p className="mt-4 text-xs text-green-600">
               Ready for shipment
             </p>
-          </div>
+          </StatCard>
 
           {/* Delayed */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <StatCard active={view === "delayed"} onClick={() => setView("delayed")} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -117,7 +125,7 @@ const ProcessingOrders = () => {
             <p className="mt-4 text-xs text-yellow-600">
               Processing for more than 2 days
             </p>
-          </div>
+          </StatCard>
         </div>
 
         {/* Filters */}
@@ -130,6 +138,8 @@ const ProcessingOrders = () => {
 
               <input
                 type="text"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search order, customer or product..."
                 className="h-10 w-full rounded-lg border border-gray-200 bg-white pl-10 pr-4 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-green-500 focus:ring-1 focus:ring-green-500"
               />
@@ -150,14 +160,10 @@ const ProcessingOrders = () => {
               <h2 className="text-lg font-bold text-slate-900">
                 Processing Orders
               </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Orders currently being prepared for dispatch
-              </p>
             </div>
 
             <span className="w-fit rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-              {processingOrders.length} Processing
+              {visibleOrders.length} Processing
             </span>
           </div>
 
@@ -220,7 +226,7 @@ const ProcessingOrders = () => {
                   </tr>
                 )}
 
-                {!loading && !error && processingOrders.length === 0 && (
+                {!loading && !error && visibleOrders.length === 0 && (
                   <tr>
                     <td colSpan={8} className="px-6 py-10 text-center text-sm text-slate-400">
                       No orders found.
@@ -228,7 +234,7 @@ const ProcessingOrders = () => {
                   </tr>
                 )}
 
-                {processingOrders.map((order) => (
+                {visibleOrders.map((order) => (
                   <tr
                     key={order.dbId}
                     className="border-b border-gray-100 last:border-0 transition-colors hover:bg-slate-50/60"
@@ -284,12 +290,13 @@ const ProcessingOrders = () => {
                     </td>
 
                     <td className="px-6 py-4 text-right">
-                      <button
-                        type="button"
+                      <Link
+                        to={`/orders/${order.dbId}`}
+                        aria-label={`View order ${order.id}`}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                       >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
+                        <Eye className="h-4 w-4" />
+                      </Link>
                     </td>
                   </tr>
                 ))}

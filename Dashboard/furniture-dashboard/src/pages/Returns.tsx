@@ -13,6 +13,10 @@ import {
 import { getOrders } from "../services/api";
 import DateRangeCalendar from "../components/common/DateRangeCalendar";
 
+import StatCard from "../components/common/StatCard";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
+import { exportExcel } from "../utils/exportExcel";
+
 interface ReturnItem {
   product_name?: string;
   quantity?: number | string;
@@ -37,7 +41,7 @@ interface ReturnOrder {
 }
 
 const RETURN_STATUSES = ["returned", "rto", "returned_to_origin", "cancelled", "canceled", "approved", "pending_review", "return_requested"];
-const inr = (value: number) => `?${Math.round(value).toLocaleString("en-IN")}`;
+const inr = (value: number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
 const normalizeStatus = (status?: string | null) => (status || "").toLowerCase().replace(/\s+/g, "_");
 const isReturnOrder = (order: ReturnOrder) => RETURN_STATUSES.includes(normalizeStatus(order.status));
 const formatStatus = (status?: string | null) => (status || "Pending").replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -91,12 +95,12 @@ const Returns = () => {
     };
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const response = await getOrders();
       setAllOrders(response.data.data || []);
+      setError("");
     } catch {
       setError("Could not load returns. Check your connection and try again.");
     } finally {
@@ -108,6 +112,17 @@ const Returns = () => {
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  const refresh = useCallback(() => void load(true), [load]);
+  useAutoRefresh(refresh);
+
+  const openCard = (status: string) => {
+    setStatusFilter(status);
+    setProductFilter("All Products");
+    setFromDate("");
+    setToDate("");
+    setSearch("");
+  };
 
   const returnOrders = useMemo(() => allOrders.filter(isReturnOrder), [allOrders]);
   const products = useMemo(() => Array.from(new Set(returnOrders.flatMap((order) => (order.items || []).map((item) => item.product_name).filter((name): name is string => Boolean(name))))).sort(), [returnOrders]);
@@ -131,25 +146,23 @@ const Returns = () => {
   const pendingReviewCount = returnOrders.filter((order) => ["pending_review", "return_requested"].includes(normalizeStatus(order.status))).length;
   const approvedCount = returnOrders.filter((order) => normalizeStatus(order.status) === "approved").length;
 
-  const exportCsv = () => {
-    const columns = ["Order ID", "Customer", "Products Returned", "Return Price", "Status", "Shipment", "Order Date", "Return Reason"];
-    const rows = filtered.map((order) => [
-      order.order_number || `ORD-${order.id}`,
-      order.customer_name || "",
-      (order.items || []).map((item) => `${item.product_name || "Product"} x ${item.quantity || 1}`).join("; "),
-      returnValue(order),
-      formatStatus(order.status),
-      order.shipment_status ? `${formatStatus(order.shipment_status)}${order.courier_name ? ` - ${order.courier_name}` : ""}` : "Not created",
-      order.created_at,
-      order.notes || "",
-    ]);
-    const csv = [columns, ...rows].map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "returns.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+  const exportReturns = () => {
+    void exportExcel({
+      name: "returns",
+      sheet: "Returns",
+      rows: filtered,
+      columns: [
+        { header: "Order ID", width: 26, value: (order) => order.order_number || `ORD-${order.id}` },
+        { header: "Customer", width: 24, value: (order) => order.customer_name },
+        { header: "Products Returned", width: 38, value: (order) => (order.items || []).map((item) => `${item.product_name || "Product"} x ${item.quantity || 1}`).join("; ") },
+        { header: "Return Price (₹)", width: 18, kind: "money", value: returnValue },
+        { header: "Status", width: 19, kind: "status", value: (order) => formatStatus(order.status) },
+        { header: "Shipment", width: 26, value: (order) => order.shipment_status ? `${formatStatus(order.shipment_status)}${order.courier_name ? ` - ${order.courier_name}` : ""}` : "Not created" },
+        { header: "Order Date", width: 23, kind: "datetime", value: (order) => order.created_at },
+        { header: "Return Reason", width: 40, value: (order) => order.notes },
+      ],
+      totals: [["Total", filtered.reduce((sum, order) => sum + returnValue(order), 0)]],
+    });
   };
 
   const stats = [
@@ -168,17 +181,16 @@ const Returns = () => {
       <div className="min-w-0 space-y-6 p-4 sm:p-6 lg:p-8">
         <header>
           <h1 className="text-2xl font-bold text-slate-900">Returns</h1>
-          <p className="mt-1 text-sm text-slate-500">Return requests, cancelled orders and parcels returned by the courier</p>
         </header>
 
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
           {stats.map(({ label, value, icon: Icon, color }) => (
-            <article key={label} className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5">
+            <StatCard key={label} active={statusFilter === (label === "Total" ? "All Statuses" : label)} onClick={() => openCard(label === "Total" ? "All Statuses" : label)} className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5">
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0"><p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</p><p className={`mt-2 text-2xl font-bold ${color}`}>{loading ? "?" : value.toLocaleString("en-IN")}</p></div>
+                <div className="min-w-0"><p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</p><p className={`mt-2 text-2xl font-bold ${color}`}>{loading ? "—" : value.toLocaleString("en-IN")}</p></div>
                 <Icon className={`h-5 w-5 shrink-0 ${color}`} />
               </div>
-            </article>
+            </StatCard>
           ))}
         </section>
 
@@ -200,13 +212,13 @@ const Returns = () => {
               />
             </div>}
           </div>
-          <button type="button" onClick={exportCsv} disabled={!filtered.length} className="inline-flex h-11 items-center justify-center gap-2 bg-green-700 px-4 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-50"><Download className="h-4 w-4" /> Export CSV</button>
+          <button type="button" onClick={exportReturns} disabled={!filtered.length} className="inline-flex h-11 items-center justify-center gap-2 bg-green-700 px-4 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-50"><Download className="h-4 w-4" /> Export Excel</button>
         </section>
 
         {error && <div className="border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}<button type="button" onClick={() => void load()} className="ml-3 font-semibold underline">Retry</button></div>}
 
         <section className="overflow-hidden border border-gray-200 bg-white">
-          <div className="flex flex-col gap-3 border-b border-gray-100 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6"><div><h2 className="text-lg font-bold text-slate-900">Return List</h2><p className="mt-1 text-sm text-slate-500">Returned and cancelled orders</p></div><span className="w-fit bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">{filtered.length} returns</span></div>
+          <div className="flex flex-col gap-3 border-b border-gray-100 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6"><div><h2 className="text-lg font-bold text-slate-900">Return List</h2></div><span className="w-fit bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">{filtered.length} returns</span></div>
           {loading ? <p className="p-10 text-center text-sm text-slate-500">Loading returns...</p> : filtered.length === 0 ? <p className="p-10 text-center text-sm text-slate-500">{returnOrders.length ? "No returns match your filters." : "There are no returned or cancelled orders."}</p> : (
             <div className="overflow-x-auto"><table className="w-full min-w-[1250px] text-left">
               <thead><tr className="border-b border-gray-200 text-[11px] uppercase tracking-wide text-slate-400"><th className="px-5 py-4">Order ID</th><th className="px-5 py-4">Customer</th><th className="px-5 py-4">Product Returned</th><th className="px-5 py-4">Return Price</th><th className="px-5 py-4">Status</th><th className="px-5 py-4">Shipment</th><th className="px-5 py-4">Order Date</th><th className="px-5 py-4">Return Reason</th><th className="px-5 py-4 text-right"> </th></tr></thead>

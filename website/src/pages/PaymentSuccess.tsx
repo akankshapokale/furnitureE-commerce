@@ -1,32 +1,28 @@
 
 import { CheckCircle2, ArrowRight } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
+import LazyImage from "../components/common/LazyImage";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const readSession = (key: string): any => {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) || "null") ?? {};
+  } catch {
+    return {};
+  }
+};
 
 const PaymentSuccess = () => {
   const navigate = useNavigate();
 
-  const paymentData = JSON.parse(
-    sessionStorage.getItem("mockPayment") || "{}"
-  );
-
-  const checkoutData = JSON.parse(
-    sessionStorage.getItem("checkoutData") || "{}"
-  );
+  const paymentData = readSession("lastPayment");
+  const checkoutData = readSession("checkoutData");
 
   const paidOnline = Number(paymentData.paidOnline || 0);
   const dueOnDelivery = Number(paymentData.dueOnDelivery || 0);
   const isCod = paymentData.method === "cod";
 
-  const orderId =
-    paymentData.orderId ||
-    checkoutData.orderId ||
-    paymentData.order_id ||
-    checkoutData.order_id ||
-    paymentData.id ||
-    checkoutData.id ||
-    (paymentData.transactionId
-      ? `ORD_${paymentData.transactionId.replace(/^(COD_|TXN_|PAY_)/, "")}`
-      : "ORD_" + Date.now());
+  const orderId = paymentData.orderNumber;
 
   const items = Array.isArray(checkoutData.items)
     ? checkoutData.items
@@ -41,6 +37,9 @@ const PaymentSuccess = () => {
     checkoutData.productImage ||
     paymentData.image ||
     null;
+
+  // Opened without having just paid: there is nothing to confirm.
+  if (!orderId) return <Navigate to="/orders" replace />;
 
   return (
     <section className="checkout-page">
@@ -67,7 +66,9 @@ const PaymentSuccess = () => {
           <p>
             {isCod
               ? "Your order has been placed. Please keep the amount ready for delivery."
-              : "Your payment has been successfully completed."}
+              : dueOnDelivery > 0
+                ? "Your advance has been received and your order is placed. Please keep the balance ready for delivery."
+                : "Your payment has been successfully completed."}
           </p>
 
           <div
@@ -104,7 +105,8 @@ const PaymentSuccess = () => {
                     }}
                   >
                     {image ? (
-                      <img
+                      <LazyImage
+                        width={200}
                         src={image}
                         alt={item.product_name || item.name || "Ordered product"}
                         style={{
@@ -153,7 +155,8 @@ const PaymentSuccess = () => {
             ) : (
               singleImage && (
                 <div style={{ marginBottom: "16px", textAlign: "center" }}>
-                  <img
+                  <LazyImage
+                    width={200}
                     src={singleImage}
                     alt="Ordered product"
                     style={{
@@ -184,7 +187,7 @@ const PaymentSuccess = () => {
 
             <div className="summary-row">
               <span>Transaction ID</span>
-              <strong>{paymentData.transactionId || "MOCK_PAYMENT"}</strong>
+              <strong>{paymentData.transactionId || "-"}</strong>
             </div>
 
             <div className="summary-divider" />

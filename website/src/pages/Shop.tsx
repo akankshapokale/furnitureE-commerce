@@ -12,6 +12,7 @@ import { useWishlist } from "../context/WishlistContext";
 import type { Product } from "../types/product";
 import { fetchProducts } from "../services/catalog";
 import LazyImage from "../components/common/LazyImage";
+import { ProductGridSkeleton } from "../components/common/Skeleton";
 
 const Shop = () => {
   const { addToCart, cartItems } = useCart();
@@ -52,6 +53,9 @@ const Shop = () => {
             oldPrice: sellingPrice < listPrice ? listPrice : undefined,
             discount: sellingPrice < listPrice ? Math.round((1 - sellingPrice / listPrice) * 100) : undefined,
             image: row.image_url || "/images-webp/cupboard1.webp",
+            hoverImage: row.image_url
+              ? row.images.find((image) => image.image_url && image.image_url !== row.image_url)?.image_url
+              : undefined,
             description: row.short_description || "",
           };
         }));
@@ -202,7 +206,7 @@ const Shop = () => {
         </div>
 
         {/* Product Grid */}
-        {loading ? <div className="shop-empty" aria-busy="true">Loading products…</div> : loadError ? <div className="shop-empty" role="status"><h3>Products are temporarily unavailable</h3><p>Please try again in a moment.</p></div> : filteredProducts.length > 0 ? (
+        {loading ? <div aria-busy="true"><ProductGridSkeleton /></div> : loadError ? <div className="shop-empty" role="status"><h3>Products are temporarily unavailable</h3><p>Please try again in a moment.</p></div> : filteredProducts.length > 0 ? (
           <div className="shop-product-grid">
             {filteredProducts.map((product) => {
               const isLiked = isInWishlist(product.id);
@@ -217,9 +221,21 @@ const Shop = () => {
                   <div className="shop-product-image">
                     <Link to={`/product/${product.id}`}>
                       <LazyImage
+                        width={400}
                         src={product.image}
                         alt={product.name}
                       />
+                      {product.hoverImage && (
+                        <LazyImage
+                          width={400}
+                          src={product.hoverImage}
+                          alt=""
+                          className="shop-hover-image"
+                          onError={(event) => {
+                            event.currentTarget.style.display = "none";
+                          }}
+                        />
+                      )}
                     </Link>
 
                     {product.discount && (

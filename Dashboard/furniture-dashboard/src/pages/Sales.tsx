@@ -18,7 +18,6 @@ import {
   FileDown,
   ChevronLeft,
   ChevronRight,
-  RefreshCw,
   IndianRupee,
   Package,
   RotateCcw,
@@ -33,10 +32,12 @@ import {
   getPayments,
   getProducts,
 } from "../services/api";
+import StatCard from "../components/common/StatCard";
 import DateRangeCalendar, { type CalendarDateRange } from "../components/common/DateRangeCalendar";
 import { getOrderTimestamp } from "../utils/orderDate";
 import { downloadInvoicePdf } from "../utils/invoicePdf";
 import MonthlySalesChart from "../components/dashboard/MonthlySalesChart";
+import { exportExcel } from "../utils/exportExcel";
 
 interface OrderItem {
   product_id?: number;
@@ -113,7 +114,6 @@ const Sales = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [refreshing, setRefreshing] = useState(false);
   const [dateRange, setDateRange] = useState<CalendarDateRange>(() => {
     const now = new Date();
     return { start: new Date(now.getFullYear(), now.getMonth(), 1), end: endOfDay(now) };
@@ -129,6 +129,7 @@ const Sales = () => {
   const [graphPage, setGraphPage] = useState(0);
   const [trendPage, setTrendPage] = useState(0);
   const [ordersPage, setOrdersPage] = useState(0);
+  const [activeKpi, setActiveKpi] = useState("");
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -153,20 +154,14 @@ const Sales = () => {
     if (!silent) setLoading(false);
   }, []);
 
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    await load(true);
-    setRefreshing(false);
-  }, [load]);
-
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
-    const interval = window.setInterval(() => void refresh(), 30_000);
+    const interval = window.setInterval(() => void load(true), 30_000);
     return () => {
       window.clearTimeout(timer);
       window.clearInterval(interval);
     };
-  }, [load, refresh]);
+  }, [load]);
 
   const applyQuickRange = (preset: string, selectedMonth = calendarMonth) => {
     const today = new Date();
@@ -439,32 +434,37 @@ const Sales = () => {
   const visibleMonths = data.months.slice(graphPage * 6, graphPage * 6 + 6);
   const trendPageCount = Math.max(1, Math.ceil(data.daily.length / 14));
   const visibleDaily = data.daily.slice(trendPage * 14, trendPage * 14 + 14);
-  const ordersPageCount = Math.max(1, Math.ceil(data.reportOrders.length / 10));
-  const visibleOrders = data.reportOrders.slice(ordersPage * 10, ordersPage * 10 + 10);
+  const orderPaid = (order: Order) => PAID.includes(order.payment_status?.toLowerCase());
+  const listedOrders =
+    activeKpi === "Total Sales" || activeKpi === "Avg. Order Value" ? data.sales
+    : activeKpi === "Revenue Collected" ? data.reportOrders.filter(orderPaid)
+    : activeKpi === "Outstanding" ? data.sales.filter((order) => !orderPaid(order))
+    : activeKpi === "Returned / Cancelled" ? data.reportOrders.filter((order) => !data.sales.includes(order))
+    : data.reportOrders;
+  const openKpi = (label: string) => {
+    const next = activeKpi === label ? "" : label;
+    setActiveKpi(next);
+    setOrdersPage(0);
+    if (next) document.getElementById(next === "Units Sold" ? "sales-products" : "sales-orders")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  const ordersPageCount = Math.max(1, Math.ceil(listedOrders.length / 10));
+  const visibleOrders = listedOrders.slice(ordersPage * 10, ordersPage * 10 + 10);
 
-  const exportCsv = () => {
-    const rows = [
-      ["Order ID", "Customer", "Order Date", "Order Status", "Payment Status", "Sales Amount"],
-      ...data.reportOrders.map((order) => [
-        order.order_number || `ORD-${order.id}`,
-        order.customer_name || "Guest",
-        order.created_at ? new Date(order.created_at).toLocaleString("en-IN") : "",
-        order.status || "Pending",
-        order.payment_status || "Pending",
-        Number(order.total_amount || 0),
-      ]),
-    ];
-    const csv = rows
-      .map((row) =>
-        row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")
-      )
-      .join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "sales-report.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+  const exportSales = () => {
+    void exportExcel({
+      name: "sales-report",
+      sheet: "Sales",
+      rows: data.reportOrders,
+      columns: [
+        { header: "Order ID", width: 26, value: (order) => order.order_number || `ORD-${order.id}` },
+        { header: "Customer", width: 24, value: (order) => order.customer_name || "Guest" },
+        { header: "Order Date", width: 23, kind: "datetime", value: (order) => order.created_at },
+        { header: "Order Status", width: 19, kind: "status", value: (order) => order.status || "Pending" },
+        { header: "Payment Status", width: 17, kind: "status", value: (order) => order.payment_status || "Pending" },
+        { header: "Sales Amount (₹)", width: 19, kind: "money", value: (order) => order.total_amount },
+      ],
+      totals: [["Total Sales", data.totalSales], ["Revenue Collected", data.collected]],
+    });
   };
 
   const kpis = [
@@ -483,13 +483,11 @@ const Sales = () => {
 
   const breakdown = (
     title: string,
-    subtitle: string,
     rows: { name: string; value: number }[],
     format: (value: number) => string
   ) => (
     <div className={card}>
       <h2 className="text-lg font-bold text-slate-900">{title}</h2>
-      <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
       <ul className="mt-4 space-y-3">
         {rows.length === 0 && <li className="text-sm text-slate-400">No data</li>}
         {rows.map((row, i) => (
@@ -516,9 +514,6 @@ const Sales = () => {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Sales</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Income, monthly revenue and product performance
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -564,11 +559,8 @@ const Sales = () => {
                 />
               </div>}
             </div>}
-            <button type="button" onClick={refresh} disabled={refreshing} className="inline-flex h-11 items-center justify-center gap-2 border border-gray-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-gray-50 disabled:opacity-60">
-              <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} /> Refresh
-            </button>
-            <button type="button" onClick={exportCsv} className="inline-flex h-11 items-center gap-2 bg-green-600 px-4 text-sm font-semibold text-white hover:bg-green-700">
-              <Download size={16} /> Export CSV
+            <button type="button" onClick={exportSales} className="inline-flex h-11 items-center gap-2 bg-green-600 px-4 text-sm font-semibold text-white hover:bg-green-700">
+              <Download size={16} /> Export Excel
             </button>
           </div>
         </div>
@@ -589,8 +581,10 @@ const Sales = () => {
             {/* KPIs */}
             <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-6">
               {kpis.map(({ label, value, hint, icon: Icon }) => (
-                <div
+                <StatCard
                   key={label}
+                  active={activeKpi === label}
+                  onClick={() => openKpi(label)}
                   className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5"
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -601,14 +595,14 @@ const Sales = () => {
                   </div>
                   <p className="mt-2 truncate text-xl font-bold text-slate-900">{value}</p>
                   <p className="mt-1 text-[11px] text-slate-400">{hint}</p>
-                </div>
+                </StatCard>
               ))}
             </section>
 
             {/* Monthly revenue */}
             <section className={card}>
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h2 className="text-lg font-bold text-slate-900">Monthly Revenue</h2><p className="mt-1 text-xs text-slate-500">Sales and collected revenue by month</p></div>
+                <div><h2 className="text-lg font-bold text-slate-900">Monthly Revenue</h2></div>
                 <div className="flex items-center gap-2"><button type="button" disabled={graphPage <= 0} onClick={() => setGraphPage((page) => Math.max(0, page - 1))} className="border border-gray-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-gray-50 disabled:opacity-40">Previous</button><span className="text-xs text-slate-500">{graphPage + 1} / {graphPageCount}</span><button type="button" disabled={graphPage + 1 >= graphPageCount} onClick={() => setGraphPage((page) => Math.min(graphPageCount - 1, page + 1))} className="border border-gray-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-gray-50 disabled:opacity-40">Next</button></div>
               </div>
               <MonthlySalesChart data={visibleMonths} />
@@ -639,7 +633,7 @@ const Sales = () => {
 
             {/* Daily trend */}
             <section className={card}>
-              <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-900">Sales Trend</h2><p className="mt-1 text-xs text-slate-500">Daily sales in the selected period</p></div><div className="flex items-center gap-2"><button type="button" disabled={trendPage <= 0} onClick={() => setTrendPage((page) => Math.max(0, page - 1))} className="border border-gray-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-gray-50 disabled:opacity-40">Previous</button><span className="text-xs text-slate-500">{trendPage + 1} / {trendPageCount}</span><button type="button" disabled={trendPage + 1 >= trendPageCount} onClick={() => setTrendPage((page) => Math.min(trendPageCount - 1, page + 1))} className="border border-gray-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-gray-50 disabled:opacity-40">Next</button></div></div>
+              <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-900">Sales Trend</h2></div><div className="flex items-center gap-2"><button type="button" disabled={trendPage <= 0} onClick={() => setTrendPage((page) => Math.max(0, page - 1))} className="border border-gray-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-gray-50 disabled:opacity-40">Previous</button><span className="text-xs text-slate-500">{trendPage + 1} / {trendPageCount}</span><button type="button" disabled={trendPage + 1 >= trendPageCount} onClick={() => setTrendPage((page) => Math.min(trendPageCount - 1, page + 1))} className="border border-gray-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-gray-50 disabled:opacity-40">Next</button></div></div>
               <div className="mt-4 h-[240px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={visibleDaily} margin={{ top: 10, right: 8, left: -5, bottom: 0 }}>
@@ -653,9 +647,8 @@ const Sales = () => {
               </div>
             </section>
 
-            <section className={card}>
-              <h2 className="text-lg font-bold text-slate-900">Orders and Invoices</h2>
-              <p className="mt-1 text-xs text-slate-500">Orders in the selected date range. Invoice PDFs use the order and customer details returned by the API.</p>
+            <section id="sales-orders" className={card}>
+              <h2 className="text-lg font-bold text-slate-900">Orders and Invoices{activeKpi && activeKpi !== "Units Sold" ? ` · ${activeKpi}` : ""}</h2>
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full min-w-[680px] text-sm">
                   <thead><tr className="border-b border-gray-100 text-left text-[10px] uppercase tracking-wide text-slate-400"><th className="py-2">Order ID</th><th className="py-2">Customer</th><th className="py-2">Date</th><th className="py-2">Payment</th><th className="py-2 text-right">Total</th><th className="py-2 text-right">Invoice</th></tr></thead>
@@ -666,10 +659,9 @@ const Sales = () => {
             </section>
 
             {/* Products */}
-            <section className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-3">
+            <section id="sales-products" className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-3">
               <div className={`${card} xl:col-span-2`}>
                 <h2 className="text-lg font-bold text-slate-900">Products Sold</h2>
-                <p className="mt-1 text-xs text-slate-500">Ranked by units sold</p>
 
                 {data.productList.length === 0 ? (
                   <p className="py-10 text-center text-sm text-slate-400">
@@ -712,7 +704,6 @@ const Sales = () => {
 
               <div className={card}>
                 <h2 className="text-lg font-bold text-slate-900">Sales by Category</h2>
-                <p className="mt-1 text-xs text-slate-500">Revenue share</p>
                 {data.categoryData.length === 0 ? (
                   <p className="py-10 text-center text-sm text-slate-400">No data</p>
                 ) : (
@@ -735,11 +726,10 @@ const Sales = () => {
 
             {/* Breakdowns */}
             <section className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-3">
-              {breakdown("Payment Status", "Order value by payment status", data.paymentData, inr)}
-              {breakdown("Orders by Status", "Number of orders", data.statusData, String)}
+              {breakdown("Payment Status", data.paymentData, inr)}
+              {breakdown("Orders by Status", data.statusData, String)}
               {breakdown(
                 "Top Customers",
-                "By spend",
                 data.customers.map((c) => ({
                   name: `${c.name} (${c.orders})`,
                   value: c.spent,

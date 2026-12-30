@@ -142,8 +142,8 @@ export const createOrderItem = async (
       });
     }
 
-    // Verify product exists, or gracefully auto-provision so checkout is never blocked
-    let productResult = await pool.query(
+    // Verify product exists
+    const productResult = await pool.query(
       `SELECT id, name, sku, price
        FROM products
        WHERE id = $1`,
@@ -151,33 +151,7 @@ export const createOrderItem = async (
     );
 
     if (productResult.rows.length === 0) {
-      const catCheck = await pool.query(`SELECT id FROM categories LIMIT 1`);
-      const defaultCatId = catCheck.rows[0]?.id || 1;
-      const cleanSlug = `prod-${product_id}-${Date.now()}`;
-
-      await pool.query(
-        `INSERT INTO products 
-         (id, category_id, name, slug, description, price, discount_price, sku, stock_quantity, status, is_featured)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 100, 'active', false)
-         ON CONFLICT (id) DO NOTHING`,
-        [
-          product_id,
-          defaultCatId,
-          product_name || `Product #${product_id}`,
-          cleanSlug,
-          product_name || "",
-          finalUnitPrice,
-          finalUnitPrice,
-          sku || `SKU-${product_id}`,
-        ]
-      );
-
-      productResult = await pool.query(
-        `SELECT id, name, sku, price
-         FROM products
-         WHERE id = $1`,
-        [product_id]
-      );
+      return res.status(400).json({ success: false, message: "Product not found" });
     }
 
     const product = productResult.rows[0];
@@ -236,8 +210,6 @@ export const createOrderItem = async (
       success: false,
       message: "Failed to create order item",
       error: error.message,
-      code: error.code,
-      detail: error.detail,
     });
   }
 };
@@ -341,8 +313,6 @@ export const deleteOrderItem = async (
   res.status(500).json({
     message: "Failed to create order item",
     error: error.message,
-    code: error.code,
-    detail: error.detail,
   });
 }
 };

@@ -1,5 +1,5 @@
 import { API_URL } from "../auth/authContext";
-import { resolveCmsImage } from "./media";
+import { rememberCdnUrls, resolveCmsImage } from "./media";
 
 export interface ProductImage {
   id: number;
@@ -121,13 +121,9 @@ export interface ReviewSummary {
 }
 
 const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
-  // Append timestamp to bust any browser memory/disk cache
-  const sep = path.includes("?") ? "&" : "?";
-  const bustPath = `${path}${sep}_t=${Date.now()}`;
-  const response = await fetch(`${API_URL}/api${bustPath}`, {
+  const response = await fetch(`${API_URL}/api${path}`, {
     ...init,
-    cache: init?.cache ?? "no-store",
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) },
   });
 
   const body = await response.json().catch(() => ({}));
@@ -144,6 +140,7 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
 export const fetchProduct = (id: string | number) =>
   request<ProductDetail>(`/products/${id}`).then((response) => {
     const product = response as ProductDetail;
+    rememberCdnUrls([product]);
     if (!isVisibleProduct(product)) throw new Error("Product unavailable");
     return {
       ...product,
@@ -158,25 +155,44 @@ export const fetchProduct = (id: string | number) =>
     };
   });
 
-export const fetchProducts = () =>
-  request<ProductListing[]>("/products").then((products) =>
-    products.filter(isVisibleProduct).map((product) => ({
+const loadProducts = () =>
+  request<ProductListing[]>("/products").then((products) => {
+    rememberCdnUrls(products);
+    return products.filter(isVisibleProduct).map((product) => ({
       ...product,
       image_url: resolveCmsImage(product.image_url),
       images: product.images.map((image) => ({
         ...image,
         image_url: resolveCmsImage(image.image_url) ?? image.image_url,
       })),
-    }))
-  );
+    }));
+  });
+
+// Moving between pages within half a minute reuses the list. After that the browser
+// revalidates it, so an unchanged catalogue is not downloaded again.
+const PRODUCTS_TTL_MS = 30_000;
+let productsRequest: Promise<ProductListing[]> | null = null;
+let productsRequestedAt = 0;
+
+export const fetchProducts = () => {
+  if (!productsRequest || Date.now() - productsRequestedAt >= PRODUCTS_TTL_MS) {
+    productsRequestedAt = Date.now();
+    productsRequest = loadProducts().catch((error) => {
+      productsRequest = null;
+      throw error;
+    });
+  }
+  return productsRequest;
+};
 
 export const fetchRelated = (id: string | number) =>
-  request<RelatedProduct[]>(`/products/${id}/related?limit=12`).then((products) =>
-    products.filter(isVisibleProduct).map((product) => ({
+  request<RelatedProduct[]>(`/products/${id}/related?limit=12`).then((products) => {
+    rememberCdnUrls(products);
+    return products.filter(isVisibleProduct).map((product) => ({
       ...product,
       image_url: resolveCmsImage(product.image_url),
-    }))
-  );
+    }));
+  });
 
 export const fetchReviews = (id: string | number) =>
   request<{ summary: ReviewSummary; reviews: Review[] }>(`/products/${id}/reviews`);

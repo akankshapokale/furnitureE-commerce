@@ -19,7 +19,6 @@ const MostBoughtProducts = ({ orders }: { orders: Order[] }) => {
     <div className="flex h-full w-full min-w-0 flex-col border border-gray-200 bg-white p-4">
       <div className="min-w-0">
         <h2 className="text-lg font-bold text-slate-900 sm:text-xl">Most Bought Products</h2>
-        <p className="mt-1 text-xs text-slate-500 sm:text-sm">Top 5 by units sold</p>
       </div>
 
       <div className="mt-5 flex flex-1 flex-col justify-evenly gap-4">

@@ -1,6 +1,7 @@
 
 import { Request, Response } from "express";
 import { pool } from "../config/db";
+import { isId } from "../middleware/http";
 
 // GET ALL OFFERS
 export const getOffers = async (_req: Request, res: Response) => {
@@ -53,6 +54,13 @@ export const createOffer = async (req: Request, res: Response) => {
       });
     }
 
+    if (!isId(product_id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please choose the product this offer applies to",
+      });
+    }
+
     if (!["percentage", "fixed"].includes(discount_type)) {
       return res.status(400).json({
         success: false,
@@ -87,7 +95,7 @@ export const createOffer = async (req: Request, res: Response) => {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
        RETURNING *`,
       [
-        product_id || null,
+        product_id,
         title.trim(),
         description || null,
         discount_type,
@@ -139,6 +147,13 @@ export const updateOffer = async (req: Request, res: Response) => {
       });
     }
 
+    if (!isId(product_id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please choose the product this offer applies to",
+      });
+    }
+
     if (!["percentage", "fixed"].includes(discount_type)) {
       return res.status(400).json({
         success: false,
@@ -180,7 +195,7 @@ export const updateOffer = async (req: Request, res: Response) => {
        WHERE id = $9
        RETURNING *`,
       [
-        product_id || null,
+        product_id,
         title.trim(),
         description || null,
         discount_type,
@@ -251,10 +266,7 @@ export const updateOfferStatus = async (req: Request, res: Response) => {
 
   return res.status(500).json({
     success: false,
-    message: "Failed to create offer",
-    error: error.message,
-    code: error.code,
-    detail: error.detail,
+    message: "Failed to update offer",
   });
 }
 };

@@ -29,9 +29,9 @@ const Settings = () => {
   };
 
   return <div className="min-h-screen bg-white p-4 sm:p-6 lg:p-8">
-    <div><h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Settings</h1><p className="mt-1 text-sm text-slate-500">Manage your staff profile</p></div>
+    <div><h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Settings</h1></div>
     <form onSubmit={saveProfile} className="mt-6 max-w-3xl rounded-xl border border-gray-200 bg-white shadow-sm">
-      <div className="flex items-center gap-3 border-b border-gray-100 px-5 py-5 sm:px-6"><div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-50"><UserRound className="h-5 w-5 text-green-700"/></div><div><h2 className="font-bold text-slate-900">Profile information</h2><p className="mt-1 text-sm text-slate-500">Changes are saved to your staff account.</p></div></div>
+      <div className="flex items-center gap-3 border-b border-gray-100 px-5 py-5 sm:px-6"><div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-50"><UserRound className="h-5 w-5 text-green-700"/></div><div><h2 className="font-bold text-slate-900">Profile information</h2></div></div>
       <div className="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
         <label className="text-sm font-medium text-slate-700">Full name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className="mt-2 h-10 w-full rounded-lg border border-gray-200 px-3 font-normal outline-none focus:border-green-500"/></label>
         <label className="text-sm font-medium text-slate-700">Email address<input type="email" value={user?.email || ""} readOnly className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 font-normal text-slate-500"/><span className="mt-1 block text-xs text-slate-400">Contact an administrator to change your email.</span></label>

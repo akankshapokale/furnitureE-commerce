@@ -10,6 +10,7 @@ import {
   type ReviewSummary,
 } from "../../services/catalog";
 import Stars from "./Stars";
+import LazyImage from "../common/LazyImage";
 import { resolveCmsImage } from "../../services/media";
 
 const formatDate = (value: string) => {
@@ -72,7 +73,6 @@ const Reviews = ({ productId }: { productId: number }) => {
 
     if (!token) return;
     if (rating === 0) return setFormError("Please choose a star rating.");
-    if (comment.trim().length < 10) return setFormError("Please write at least a few words about the product.");
 
     try {
       setSending(true);
@@ -140,7 +140,7 @@ const Reviews = ({ productId }: { productId: number }) => {
                 {open ? "Cancel" : "Write a review"}
               </button>
             ) : (
-              <Link to="/login" className="pd-outline-btn pd-review-cta">
+              <Link to="/login" state={{ returnTo: `/product/${productId}#reviews` }} className="pd-outline-btn pd-review-cta">
                 Write a review
               </Link>
             )}
@@ -160,7 +160,10 @@ const Reviews = ({ productId }: { productId: number }) => {
                       aria-label={`${star} star${star === 1 ? "" : "s"}`}
                       className={(hover || rating) >= star ? "on" : ""}
                       onMouseEnter={() => setHover(star)}
-                      onClick={() => setRating(star)}
+                      onClick={() => {
+                        setRating(star);
+                        setFormError("");
+                      }}
                     >
                       <Star size={26} fill="currentColor" />
                     </button>
@@ -176,11 +179,11 @@ const Reviews = ({ productId }: { productId: number }) => {
                 <textarea
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
-                  placeholder="What did you like or dislike? How is the quality and comfort?"
+                  placeholder="What did you like or dislike? How is the quality and comfort? (optional)"
                   rows={4}
                 />
 
-                {formError && <p className="pd-form-error">{formError}</p>}
+                {formError && <p className="pd-form-error" role="alert">{formError}</p>}
 
                 <button type="submit" className="pd-dark-btn" disabled={sending}>
                   {sending ? "Submitting…" : "Submit review"}
@@ -218,7 +221,7 @@ const Reviews = ({ productId }: { productId: number }) => {
                     <div className="pd-review-photos">
                       {photos.map((url, i) => (
                         <a key={`${url}-${i}`} href={url} target="_blank" rel="noreferrer">
-                          <img src={url} alt={`${review.reviewer_name || "Customer"} review photo ${i + 1}`} loading="lazy" />
+                          <LazyImage src={url} alt={`${review.reviewer_name || "Customer"} review photo ${i + 1}`} width={200} />
                         </a>
                       ))}
                     </div>

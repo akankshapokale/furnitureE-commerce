@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
 import { API_URL, useAuth } from "../auth/authContext";
 import AccountLayout from "../components/AccountLayout";
 import "./account.css";
@@ -121,6 +122,17 @@ export default function Orders() {
           </div>
         )}
 
+        {orders && orders.length > 0 && (
+          <div className="order-columns" aria-hidden="true">
+            <span>Order</span>
+            <span>Placed</span>
+            <span>Total</span>
+            <span>Status</span>
+            <span>Payment</span>
+            <span>View</span>
+          </div>
+        )}
+
         {orders?.map((order) => {
           const isOpen = openId === order.id;
           const orderStage = getOrderStage(order);
@@ -168,7 +180,7 @@ export default function Orders() {
               : Math.max(0, totalNum - deliveryCharge);
 
           return (
-            <div className="order-card" key={order.id}>
+            <div className="order-row" key={order.id}>
               <button
                 type="button"
                 className="order-head"
@@ -194,9 +206,12 @@ export default function Orders() {
                 <div className="order-meta">
                   <small>Payment</small>
                   <span className={`badge ${order.payment_status}`}>
-                    {order.payment_status}
+                    {order.payment_status.replace(/_/g, " ")}
                   </span>
                 </div>
+                <span className="order-view" title={isOpen ? "Hide details" : "View details"}>
+                  {isOpen ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                </span>
               </button>
 
               {isOpen && (

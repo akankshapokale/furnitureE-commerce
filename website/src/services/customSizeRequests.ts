@@ -42,6 +42,7 @@ export interface CustomSizeRequest {
   customer_decided_at?: string | null;
   customer_rejection_reason?: string | null;
   quotation_sent_at: string | null;
+  quotation_expired?: boolean;
   order_id: number | null;
   created_at: string;
   updated_at: string;
@@ -117,9 +118,10 @@ export const decideCustomSizeQuotation = (
   token: string,
   id: number,
   decision: "Accepted" | "Rejected",
-  reason?: string
+  reason?: string,
+  quotationSentAt?: string | null
 ) =>
   request<{ success: boolean; message: string; data: CustomSizeRequest }>(`/${id}/decision`, token, {
     method: "POST",
-    body: JSON.stringify({ decision, reason }),
+    body: JSON.stringify({ decision, reason, quotation_sent_at: quotationSentAt }),
   });

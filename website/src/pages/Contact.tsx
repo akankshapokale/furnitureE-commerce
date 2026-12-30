@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Clock, Mail, Phone } from "lucide-react";
 import { useWebsiteContent } from "../hooks/useWebsiteContent";
 
+import { API_URL } from "../auth/authContext";
 import "./info.css";
 
 export default function Contact() {
@@ -18,6 +19,8 @@ const [form, setForm] = useState({
 });
 
   const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
 
   const handleChange = (
     e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -25,21 +28,39 @@ const [form, setForm] = useState({
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
     setError("");
+    setSent(false);
   };
 
-  // No contact API yet: open the visitor's mail app with the message filled in.
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (sending) return;
+    setSent(false);
 
     if (!form.name.trim() || !form.email.trim() || !form.message.trim()) {
       setError("Please fill in all fields.");
       return;
     }
 
-    const subject = encodeURIComponent(`Message from ${form.name}`);
-    const body = encodeURIComponent(`${form.message}\n\n— ${form.name} (${form.email})`);
-
-    window.location.href = `mailto:${contactEmail}?subject=${subject}&body=${body}`;
+    setError("");
+    setSending(true);
+    try {
+      const response = await fetch(`${API_URL}/api/contact`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok) {
+        setForm({ name: "", email: "", message: "" });
+        setSent(true);
+      } else {
+        setError(result.message || "Your message could not be sent. Please try again.");
+      }
+    } catch {
+      setError("Could not connect. Please check your internet and try again.");
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -114,12 +135,12 @@ const [form, setForm] = useState({
 
           <form className="contact-form-card" onSubmit={handleSubmit} noValidate>
             <h2>Send us a message</h2>
-            <p>Fill in the form and your email app will open with it ready to send.</p>
+            <p>Fill in the form and we will reply to you by email.</p>
 
             <div className="contact-row">
               <div className="contact-field">
                 <label htmlFor="name">Your name</label>
-                <input id="name" name="name" value={form.name} onChange={handleChange} />
+                <input id="name" name="name" autoComplete="name" maxLength={100} disabled={sending} value={form.name} onChange={handleChange} />
               </div>
 
               <div className="contact-field">
@@ -128,6 +149,9 @@ const [form, setForm] = useState({
                   id="email"
                   name="email"
                   type="email"
+                  autoComplete="email"
+                  maxLength={254}
+                  disabled={sending}
                   value={form.email}
                   onChange={handleChange}
                 />
@@ -139,15 +163,22 @@ const [form, setForm] = useState({
               <textarea
                 id="message"
                 name="message"
+                maxLength={5000}
+                disabled={sending}
                 value={form.message}
                 onChange={handleChange}
               />
             </div>
 
-            {error && <div className="contact-error">{error}</div>}
+            {error && <div className="contact-error" role="alert">{error}</div>}
+            {sent && (
+              <div className="contact-sent" role="status">
+                Thank you! Your message has been sent. We will reply to you by email.
+              </div>
+            )}
 
-            <button type="submit" className="info-btn">
-              Send message
+            <button type="submit" className="info-btn" disabled={sending}>
+              {sending ? "Sending..." : "Send message"}
             </button>
           </form>
         </div>

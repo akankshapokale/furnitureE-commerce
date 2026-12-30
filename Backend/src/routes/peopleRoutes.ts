@@ -6,10 +6,12 @@ import {
   updatePerson,
   deletePerson,
 } from "../controllers/peopleController";
+import { numericId } from "../middleware/http";
 import { requireAdmin } from "../middleware/staff";
 
 const router = express.Router();
 
+router.param("id", numericId);
 router.use(requireAdmin);
 
 router.get("/", getPeople);

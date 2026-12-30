@@ -39,21 +39,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!token || user) return
 
     let cancelled = false
+    let retry: number | undefined
 
-    fetch(`${API_URL}/api/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error('session expired')
-        const body = await res.json()
-        if (!cancelled) setUser(body.data)
+    const restore = () => {
+
+      fetch(`${API_URL}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` },
       })
-      .catch(() => {
-        if (!cancelled) logout()
-      })
+        .then(async (res) => {
+          if (cancelled) return
+          if (res.status === 401 || res.status === 403) return logout()
+          if (!res.ok) throw new Error('server unavailable')
+          const body = await res.json()
+          if (!cancelled) setUser(body.data)
+        })
+        .catch(() => {
+          // Offline or the server is restarting: the session is still valid.
+          if (!cancelled) retry = window.setTimeout(restore, 4000)
+        })
+    }
+
+    restore()
 
     return () => {
       cancelled = true
+      window.clearTimeout(retry)
     }
   }, [token, user, logout])
 

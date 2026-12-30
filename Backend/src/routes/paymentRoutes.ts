@@ -1,23 +1,35 @@
 import express from "express";
 
 import {
+  confirmCashOnDelivery,
   createPayment,
-  getPayments,
   getPaymentById,
-  updatePayment,
-  deletePayment,
+  getPayments,
+  handleWebhook,
+  reportPaymentFailure,
   verifyPayment,
-  createMockPayment,
 } from "../controllers/paymentController";
+import { requireActiveUser } from "../middleware/auth";
+import { checkoutLimiter, numericId } from "../middleware/http";
+import { requireAnyPermission } from "../middleware/staff";
 
 const router = express.Router();
 
-router.get("/", getPayments);
-router.get("/:id", getPaymentById);
-router.post("/", createPayment);
-router.put("/:id", updatePayment);
-router.delete("/:id", deletePayment);
-router.post("/verify", verifyPayment);
-router.post("/mock", createMockPayment);
+router.param("id", numericId);
+
+// Dashboard pages that read payments. Records are written only by the flows below.
+const canReadPayments = requireAnyPermission("payments", "dashboard", "orders", "customers", "sales", "reports");
+
+router.get("/", canReadPayments, getPayments);
+router.get("/:id", canReadPayments, getPaymentById);
+
+// Signed by Razorpay instead of a user token. app.ts gives it the raw body.
+router.post("/webhook", handleWebhook);
+
+// Customer checkout, always for their own order
+router.post("/", checkoutLimiter, requireActiveUser, createPayment);
+router.post("/verify", checkoutLimiter, requireActiveUser, verifyPayment);
+router.post("/failure", checkoutLimiter, requireActiveUser, reportPaymentFailure);
+router.post("/cod", checkoutLimiter, requireActiveUser, confirmCashOnDelivery);
 
 export default router;

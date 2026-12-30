@@ -1,6 +1,7 @@
 import express from "express";
 
 import {
+  ORDER_READERS,
   createOrder,
   getOrders,
   getOrderById,
@@ -8,7 +9,8 @@ import {
   deleteOrder,
   getMyOrders,
 } from "../controllers/orderController";
-import { requireAuth } from "../middleware/auth";
+import { requireActiveUser, requireAuth } from "../middleware/auth";
+import { checkoutLimiter } from "../middleware/http";
 import { requireAnyPermission, requirePermission } from "../middleware/staff";
 
 const router = express.Router();
@@ -17,13 +19,13 @@ const router = express.Router();
 router.get("/my", requireAuth, getMyOrders);
 
 // GET ALL ORDERS
-router.get("/", requireAnyPermission("orders", "shipments"), getOrders);
+router.get("/", requireAnyPermission(...ORDER_READERS), getOrders);
 
-// GET ORDER BY ID
-router.get("/:id", getOrderById);
+// GET ORDER BY ID OR ORDER NUMBER (own order, or staff)
+router.get("/:id", requireAuth, getOrderById);
 
 // CREATE ORDER
-router.post("/", requireAuth, createOrder);
+router.post("/", checkoutLimiter, requireActiveUser, createOrder);
 
 // UPDATE ORDER
 router.put("/:id", requirePermission("orders"), updateOrder);

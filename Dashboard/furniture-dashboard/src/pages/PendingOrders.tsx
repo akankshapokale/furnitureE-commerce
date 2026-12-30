@@ -4,11 +4,15 @@ import {
   Clock3,
   IndianRupee,
   AlertTriangle,
-  MoreHorizontal,
+  Eye,
 } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { useOrderRows, formatRupees } from "../hooks/useOrderRows";
+import { PENDING_STATUSES } from "../utils/orderStatus";
+import { exportOrders } from "../utils/exportOrders";
+import StatCard from "../components/common/StatCard";
+import { matchesOrderSearch, useOrderRows, formatRupees } from "../hooks/useOrderRows";
 
 const paymentStyles: Record<string, string> = {
   Failed: "bg-red-50 text-red-700",
@@ -18,9 +22,16 @@ const paymentStyles: Record<string, string> = {
 };
 
 const PendingOrders = () => {
-  const { rows: pendingOrders, loading, error } = useOrderRows(["pending"]);
+  const { rows: pendingOrders, loading, error } = useOrderRows(PENDING_STATUSES);
   const pendingValue = pendingOrders.reduce((sum, order) => sum + order.amountValue, 0);
   const needsAttention = pendingOrders.filter((order) => order.createdAgeDays > 2).length;
+
+  const [search, setSearch] = useState("");
+  const [view, setView] = useState<"all" | "value" | "attention">("all");
+  const visibleOrders = pendingOrders.filter((order) =>
+    matchesOrderSearch(order, search) && (view !== "attention" || order.createdAgeDays > 2)
+  );
+  if (view === "value") visibleOrders.sort((a, b) => b.amountValue - a.amountValue);
 
   return (
     <div className="min-h-screen bg-white">
@@ -32,14 +43,12 @@ const PendingOrders = () => {
             <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
               Pending Orders
             </h1>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Manage orders waiting for processing
-            </p>
           </div>
 
           <button
             type="button"
+            onClick={() => exportOrders(visibleOrders, "pending-orders")}
+            disabled={loading || visibleOrders.length === 0}
             className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 text-sm font-semibold text-white transition hover:bg-green-700 sm:w-auto"
           >
             <Download className="h-4 w-4" />
@@ -51,7 +60,7 @@ const PendingOrders = () => {
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
 
           {/* Pending Orders */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <StatCard active={view === "all"} onClick={() => setView("all")} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -71,10 +80,10 @@ const PendingOrders = () => {
             <p className="mt-4 text-xs text-yellow-600">
               Awaiting processing
             </p>
-          </div>
+          </StatCard>
 
           {/* Pending Order Value */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <StatCard active={view === "value"} onClick={() => setView("value")} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -94,10 +103,10 @@ const PendingOrders = () => {
             <p className="mt-4 text-xs text-slate-400">
               Total value of pending orders
             </p>
-          </div>
+          </StatCard>
 
           {/* Needs Attention */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <StatCard active={view === "attention"} onClick={() => setView("attention")} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -117,7 +126,7 @@ const PendingOrders = () => {
             <p className="mt-4 text-xs text-red-500">
               Pending for more than 2 days
             </p>
-          </div>
+          </StatCard>
         </div>
 
         {/* Filters */}
@@ -130,6 +139,8 @@ const PendingOrders = () => {
 
               <input
                 type="text"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search order, customer or product..."
                 className="h-10 w-full rounded-lg border border-gray-200 bg-white pl-10 pr-4 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-green-500 focus:ring-1 focus:ring-green-500"
               />
@@ -146,14 +157,10 @@ const PendingOrders = () => {
               <h2 className="text-lg font-bold text-slate-900">
                 Pending Orders
               </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Orders waiting to be processed
-              </p>
             </div>
 
             <span className="w-fit rounded-full bg-yellow-50 px-3 py-1 text-xs font-semibold text-yellow-700">
-              {pendingOrders.length} Pending
+              {visibleOrders.length} Pending
             </span>
           </div>
 
@@ -216,7 +223,7 @@ const PendingOrders = () => {
                   </tr>
                 )}
 
-                {!loading && !error && pendingOrders.length === 0 && (
+                {!loading && !error && visibleOrders.length === 0 && (
                   <tr>
                     <td colSpan={8} className="px-6 py-10 text-center text-sm text-slate-400">
                       No orders found.
@@ -224,7 +231,7 @@ const PendingOrders = () => {
                   </tr>
                 )}
 
-                {pendingOrders.map((order) => (
+                {visibleOrders.map((order) => (
                   <tr
                     key={order.dbId}
                     className="border-b border-gray-100 last:border-0 transition-colors hover:bg-slate-50/60"
@@ -280,12 +287,13 @@ const PendingOrders = () => {
                     </td>
 
                     <td className="px-6 py-4 text-right">
-                      <button
-                        type="button"
+                      <Link
+                        to={`/orders/${order.dbId}`}
+                        aria-label={`View order ${order.id}`}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                       >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
+                        <Eye className="h-4 w-4" />
+                      </Link>
                     </td>
                   </tr>
                 ))}

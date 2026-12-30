@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { API_BASE_URL } from "../services/api";
+import api from "../services/api";
 import { formatOrderDateTime } from "../utils/orderDate";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -59,7 +59,6 @@ type OrderItem = {
   total_price: number;
 };
 
-const API_URL = API_BASE_URL;
 
 const formatCurrency = (value: number | string | undefined) => {
   return `₹${Number(value || 0).toLocaleString("en-IN", {
@@ -151,13 +150,7 @@ const OrderDetails = () => {
         setLoading(true);
         setError("");
 
-        const response = await fetch(`${API_URL}/orders/${id}`);
-
-        if (!response.ok) {
-          throw new Error("Failed to fetch order");
-        }
-
-        const body = await response.json();
+        const { data: body } = await api.get(`/orders/${id}`);
 
         // the API wraps the order as { success, data }
         setOrder(body.data ?? body);
@@ -173,15 +166,7 @@ const OrderDetails = () => {
       try {
         setItemsLoading(true);
 
-        const response = await fetch(
-          `${API_URL}/order-items/order/${id}`
-        );
-
-        if (!response.ok) {
-          throw new Error("Failed to fetch order items");
-        }
-
-        const data = await response.json();
+        const { data } = await api.get(`/order-items/order/${id}`);
 
         setItems(Array.isArray(data) ? data : []);
       } catch (error) {
@@ -313,16 +298,6 @@ const OrderDetails = () => {
           >
             Order Details
           </h1>
-
-          <p
-            style={{
-              margin: "7px 0 0",
-              color: "#667085",
-              fontSize: "14px",
-            }}
-          >
-            Manage and view complete order information
-          </p>
         </div>
 
         <div
@@ -566,9 +541,6 @@ const OrderDetails = () => {
             <div style={cardHeaderStyle}>
               <div>
                 <h2 style={cardTitleStyle}>Shipping Address</h2>
-                <p style={cardSubtitleStyle}>
-                  Delivery information
-                </p>
               </div>
 
               <MapPin size={20} color="#667085" />
@@ -668,9 +640,6 @@ const OrderDetails = () => {
             <div style={cardHeaderStyle}>
               <div>
                 <h2 style={cardTitleStyle}>Customer Details</h2>
-                <p style={cardSubtitleStyle}>
-                  Customer information
-                </p>
               </div>
 
               <User size={20} color="#667085" />
@@ -738,9 +707,6 @@ const OrderDetails = () => {
             <div style={cardHeaderStyle}>
               <div>
                 <h2 style={cardTitleStyle}>Payment Summary</h2>
-                <p style={cardSubtitleStyle}>
-                  Complete order calculation
-                </p>
               </div>
 
               <CreditCard size={20} color="#667085" />

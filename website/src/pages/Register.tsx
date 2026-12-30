@@ -97,7 +97,8 @@ const Register = () => {
       const returnTo = requestedReturnTo?.startsWith("/") && !requestedReturnTo.startsWith("//")
         ? requestedReturnTo
         : "/";
-      navigate(returnTo);
+      const returnState = (location.state as { returnState?: unknown } | null)?.returnState;
+      navigate(returnTo, { state: returnState });
     } catch (error) {
       console.error("Registration error:", error);
 
@@ -118,7 +119,7 @@ const Register = () => {
           min-height: calc(100vh - 80px);
           background: #f8f8f8;
           padding: 45px 24px 70px;
-          font-family: Inter, Arial, sans-serif;
+          font-family: "Inter", sans-serif;
           box-sizing: border-box;
         }
 

@@ -15,8 +15,11 @@ import {
 } from "lucide-react";
 
 import { getShipments, getOrders, updateShipment } from "../services/api";
+import StatCard from "../components/common/StatCard";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import DateTimeCalendarField from "../components/common/DateTimeCalendarField";
 import { normalizeShipmentStage, SHIPMENT_STAGES, shipmentStageLabel, type ShipmentStage } from "../utils/shipmentStatus";
+import { exportExcel } from "../utils/exportExcel";
 
 interface Shipment {
   id: number;
@@ -42,6 +45,8 @@ interface OrderAddressInfo {
 }
 
 type ShipmentStatus = ShipmentStage;
+
+const PENDING_STAGES: string[] = ["order_placed", "order_confirmed", "processing", "packaging"];
 
 const statusStyles: Record<string, string> = {
   order_placed: "bg-yellow-50 text-yellow-700",
@@ -109,9 +114,9 @@ const Shipments = () => {
   // FETCH SHIPMENTS
   // =========================
 
-  const fetchShipments = useCallback(async () => {
+  const fetchShipments = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
 
       const response = await getShipments();
       setShipments(response.data.data || []);
@@ -122,11 +127,11 @@ const Shipments = () => {
         setOrderAddresses(Object.fromEntries(orderRows.map((order: OrderAddressInfo & { id: number }) => [String(order.id), order])));
       } catch (error) {
         console.error("Failed to fetch order addresses for shipment export:", error);
-        setOrderAddresses({});
+        if (!silent) setOrderAddresses({});
       }
     } catch (error) {
       console.error("Failed to fetch shipments:", error);
-      setShipments([]);
+      if (!silent) setShipments([]);
     } finally {
       setLoading(false);
     }
@@ -136,6 +141,15 @@ const Shipments = () => {
     const timer = window.setTimeout(() => void fetchShipments(), 0);
     return () => window.clearTimeout(timer);
   }, [fetchShipments]);
+
+  const refreshShipments = useCallback(() => void fetchShipments(true), [fetchShipments]);
+  useAutoRefresh(refreshShipments);
+
+  // Each summary card selects the stages it counts.
+  const cardProps = (stages: string[]) => ({
+    active: statusFilter.length === stages.length && stages.every((stage) => statusFilter.includes(stage)),
+    onClick: () => { setStatusFilter(stages); setSearch(""); },
+  });
 
   // =========================
   // FILTER SHIPMENTS
@@ -174,7 +188,7 @@ const Shipments = () => {
   const totalShipments = shipments.length;
 
   const pendingShipments = shipments.filter((shipment) =>
-    ["order_placed", "order_confirmed", "processing", "packaging"].includes(normalizeShipmentStage(shipment.shipment_status))
+    PENDING_STAGES.includes(normalizeShipmentStage(shipment.shipment_status))
   ).length;
 
   const dispatchedShipments = shipments.filter(
@@ -274,69 +288,32 @@ const Shipments = () => {
   // =========================
 
   const exportShipments = () => {
-    const headers = [
-      "Shipment ID",
-      "Order ID",
-      "Courier",
-      "Tracking Number",
-      "Address",
-      "Pincode",
-      "Status",
-      "Shipped At",
-      "Estimated Delivery",
-      "Delivered At",
-    ];
-
-    const rows = filteredShipments.map((shipment) => {
-      const order = orderAddresses[String(shipment.order_id)];
-      const address = [order?.address_line1, order?.address_line2, order?.shipping_city, order?.shipping_state, order?.shipping_country]
-        .filter(Boolean)
-        .join(", ");
-      return [
-        shipment.id,
-        shipment.order_id,
-        shipment.courier_name || "",
-        shipment.tracking_number || "",
-        address,
-        order?.shipping_postal_code || "",
-        formatStatus(shipment.shipment_status),
-        formatDate(shipment.shipped_at),
-        formatDate(shipment.estimated_delivery),
-        formatDate(shipment.delivered_at),
-      ];
+    void exportExcel({
+      name: "shipments",
+      sheet: "Shipments",
+      rows: filteredShipments,
+      columns: [
+        { header: "Shipment ID", width: 13, value: (shipment) => shipment.id },
+        { header: "Order ID", width: 12, value: (shipment) => shipment.order_id },
+        { header: "Courier", width: 18, value: (shipment) => shipment.courier_name },
+        { header: "Tracking Number", width: 24, value: (shipment) => shipment.tracking_number },
+        {
+          header: "Address",
+          width: 48,
+          value: (shipment) => {
+            const order = orderAddresses[String(shipment.order_id)];
+            return [order?.address_line1, order?.address_line2, order?.shipping_city, order?.shipping_state, order?.shipping_country]
+              .filter(Boolean)
+              .join(", ");
+          },
+        },
+        { header: "Pincode", width: 12, value: (shipment) => orderAddresses[String(shipment.order_id)]?.shipping_postal_code },
+        { header: "Status", width: 18, kind: "status", value: (shipment) => formatStatus(shipment.shipment_status) },
+        { header: "Shipped At", width: 15, kind: "date", value: (shipment) => shipment.shipped_at },
+        { header: "Estimated Delivery", width: 19, kind: "date", value: (shipment) => shipment.estimated_delivery },
+        { header: "Delivered At", width: 15, kind: "date", value: (shipment) => shipment.delivered_at },
+      ],
     });
-
-    const csvContent = [
-      headers,
-      ...rows,
-    ]
-      .map((row) =>
-        row
-          .map((value) =>
-            `"${String(value).replace(/"/g, '""')}"`
-          )
-          .join(",")
-      )
-      .join("\n");
-
-    const blob = new Blob([csvContent], {
-      type: "text/csv;charset=utf-8;",
-    });
-
-    const url = URL.createObjectURL(blob);
-
-    const link = document.createElement("a");
-
-    link.href = url;
-    link.download = "shipments.csv";
-
-    document.body.appendChild(link);
-
-    link.click();
-
-    document.body.removeChild(link);
-
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -351,27 +328,9 @@ const Shipments = () => {
             <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
               Shipments
             </h1>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Track and manage furniture order shipments
-            </p>
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row">
-
-            <button
-              type="button"
-              onClick={fetchShipments}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${
-                  loading ? "animate-spin" : ""
-                }`}
-              />
-
-              Refresh
-            </button>
 
             <button
               type="button"
@@ -392,7 +351,7 @@ const Shipments = () => {
 
           {/* Total */}
 
-          <div className="min-h-[132px] border border-gray-200 bg-white p-4 sm:p-5">
+          <StatCard {...cardProps([])} className="min-h-[132px] border border-gray-200 bg-white p-4 sm:p-5">
 
             <div className="flex items-start justify-between">
 
@@ -416,11 +375,11 @@ const Shipments = () => {
               All shipments
             </p>
 
-          </div>
+          </StatCard>
 
           {/* In Transit */}
 
-          <div className="min-h-[132px] border border-gray-200 bg-white p-4 sm:p-5">
+          <StatCard {...cardProps(["in_transit", "out_for_delivery"])} className="min-h-[132px] border border-gray-200 bg-white p-4 sm:p-5">
 
             <div className="flex items-start justify-between">
 
@@ -444,11 +403,11 @@ const Shipments = () => {
               Currently on the way
             </p>
 
-          </div>
+          </StatCard>
 
           {/* Delivered */}
 
-          <div className="min-h-[132px] border border-gray-200 bg-white p-4 sm:p-5">
+          <StatCard {...cardProps(["delivered"])} className="min-h-[132px] border border-gray-200 bg-white p-4 sm:p-5">
 
             <div className="flex items-start justify-between">
 
@@ -472,11 +431,11 @@ const Shipments = () => {
               Successfully delivered
             </p>
 
-          </div>
+          </StatCard>
 
           {/* Pending */}
 
-          <div className="min-h-[132px] border border-gray-200 bg-white p-4 sm:p-5">
+          <StatCard {...cardProps(PENDING_STAGES)} className="min-h-[132px] border border-gray-200 bg-white p-4 sm:p-5">
 
             <div className="flex items-start justify-between">
 
@@ -500,10 +459,10 @@ const Shipments = () => {
               Awaiting dispatch
             </p>
 
-          </div>
+          </StatCard>
           {/* Ready to Ship */}
 
-          <div className="min-h-[132px] border border-gray-200 bg-white p-4 sm:p-5">
+          <StatCard {...cardProps(["ready_to_ship"])} className="min-h-[132px] border border-gray-200 bg-white p-4 sm:p-5">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">Ready to Ship</p>
@@ -514,7 +473,7 @@ const Shipments = () => {
               </div>
             </div>
             <p className="mt-3 text-xs text-slate-400">Handed over to courier</p>
-          </div>
+          </StatCard>
 
 
         </div>
@@ -594,10 +553,6 @@ const Shipments = () => {
               <h2 className="text-lg font-bold text-slate-900">
                 Shipment List
               </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Track current and completed shipments
-              </p>
             </div>
 
             <span className="w-fit rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">

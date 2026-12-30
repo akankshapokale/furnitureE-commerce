@@ -11,10 +11,11 @@ import { Link } from "react-router-dom";
 interface OverviewCardProps {
   title: string;
   value: string;
+  to: string;
   hint?: string;
 }
 
-const OverviewCard = ({ title, value, hint }: OverviewCardProps) => {
+const OverviewCard = ({ title, value, to, hint }: OverviewCardProps) => {
   const cardData: Record<
     string,
     {
@@ -45,7 +46,7 @@ const OverviewCard = ({ title, value, hint }: OverviewCardProps) => {
 
   return (
     <Link
-      to="/orders"
+      to={to}
       className="
         flex min-w-0
         rounded-none

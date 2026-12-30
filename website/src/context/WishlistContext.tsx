@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { onSavedItemsChanged, readSavedItems } from "./savedItems";
 
 export type WishlistProduct = {
   id: number;
@@ -31,26 +32,7 @@ const WishlistContext = createContext<WishlistContextType | undefined>(
 
 const STORAGE_KEY = "furniture_wishlist";
 
-const readSavedWishlist = (): WishlistProduct[] => {
-  try {
-    const savedWishlist = localStorage.getItem(STORAGE_KEY);
-    if (!savedWishlist) return [];
-
-    const parsed: unknown = JSON.parse(savedWishlist);
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is WishlistProduct =>
-          item && typeof item === "object" &&
-          typeof item.id === "number" &&
-          typeof item.name === "string" &&
-          typeof item.category === "string" &&
-          typeof item.price === "number" &&
-          typeof item.image === "string",
-        )
-      : [];
-  } catch {
-    return [];
-  }
-};
+const readSavedWishlist = (): WishlistProduct[] | null => readSavedItems(STORAGE_KEY);
 
 const saveWishlist = (items: WishlistProduct[]) => {
   try {
@@ -61,7 +43,17 @@ const saveWishlist = (items: WishlistProduct[]) => {
 };
 
 export const WishlistProvider = ({ children }: { children: ReactNode }) => {
-  const [wishlistItems, setWishlistItems] = useState<WishlistProduct[]>(readSavedWishlist);
+  const [wishlistItems, setWishlistItems] = useState<WishlistProduct[]>(() => readSavedWishlist() ?? []);
+
+  // Another tab may have changed the wishlist: take over its version instead of overwriting it.
+  useEffect(
+    () =>
+      onSavedItemsChanged(STORAGE_KEY, () => {
+        const saved = readSavedWishlist();
+        if (saved) setWishlistItems(saved);
+      }),
+    []
+  );
 
   useEffect(() => {
     saveWishlist(wishlistItems);
@@ -74,25 +66,21 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const addToWishlist = (product: WishlistProduct) => {
-    if (wishlistItems.some((item) => item.id === product.id)) return;
-    const next = [...wishlistItems, product];
-    saveWishlist(next);
-    setWishlistItems(next);
+    setWishlistItems((items) =>
+      items.some((item) => item.id === product.id) ? items : [...items, product]
+    );
   };
 
   const removeFromWishlist = (productId: number) => {
-    const next = wishlistItems.filter((item) => item.id !== productId);
-    saveWishlist(next);
-    setWishlistItems(next);
+    setWishlistItems((items) => items.filter((item) => item.id !== productId));
   };
 
   const toggleWishlist = (product: WishlistProduct) => {
-    const exists = wishlistItems.some((item) => item.id === product.id);
-    const next = exists
-      ? wishlistItems.filter((item) => item.id !== product.id)
-      : [...wishlistItems, product];
-    saveWishlist(next);
-    setWishlistItems(next);
+    setWishlistItems((items) =>
+      items.some((item) => item.id === product.id)
+        ? items.filter((item) => item.id !== product.id)
+        : [...items, product]
+    );
   };
 
   const value = useMemo(

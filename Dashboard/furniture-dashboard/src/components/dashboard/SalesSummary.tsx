@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import DateRangePicker, { quickRange, type DateRange } from "./DateRangePicker";
 
@@ -28,7 +29,7 @@ const compact = (value: number) => (value >= 100000 ? `₹${(value / 100000).toF
 const SalesSummary = ({ payments, orders }: SalesSummaryProps) => {
   const [range, setRange] = useState<DateRange>(() => quickRange("This Month"));
 
-  const { revenue, paymentCount, orderCount, chartData, byDay } = useMemo(() => {
+  const { revenue, paymentCount, orderCount, chartData } = useMemo(() => {
     const paid = payments.filter((p) => PAID_STATUSES.includes(p.payment_status?.toLowerCase()));
     const rows = paid
       .map((p) => ({ date: new Date(p.payment_date || p.created_at || ""), amount: Number(p.amount || 0) }))
@@ -73,14 +74,13 @@ const SalesSummary = ({ payments, orders }: SalesSummaryProps) => {
       paymentCount: selected.length,
       orderCount: selectedOrders.length,
       chartData: [...buckets.values()].sort((a, b) => a.sort - b.sort),
-      byDay: daily,
     };
   }, [payments, orders, range]);
 
   const summary = [
-    { label: "Total Sales", value: paymentCount.toLocaleString("en-IN") },
-    { label: "Total Orders", value: orderCount.toLocaleString("en-IN") },
-    { label: "Revenue", value: currency(revenue) },
+    { label: "Total Sales", to: "/payments?status=success", value: paymentCount.toLocaleString("en-IN") },
+    { label: "Total Orders", to: "/orders?range=all", value: orderCount.toLocaleString("en-IN") },
+    { label: "Revenue", to: "/sales", value: currency(revenue) },
   ];
 
   return (
@@ -88,13 +88,12 @@ const SalesSummary = ({ payments, orders }: SalesSummaryProps) => {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-bold text-slate-900 sm:text-xl">Sales Summary</h2>
-          <p className="mt-1 text-xs text-slate-500 sm:text-sm">{byDay ? "Daily" : "Monthly"} paid revenue</p>
         </div>
         <DateRangePicker value={range} onChange={setRange} />
       </div>
 
       <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {summary.map((item) => <div key={item.label} className="min-w-0 border border-gray-100 bg-slate-50 p-2.5"><p className="truncate text-[11px] font-medium text-slate-400">{item.label}</p><p className="mt-1 truncate text-sm font-bold text-slate-900 sm:text-base">{item.value}</p></div>)}
+        {summary.map((item) => <Link key={item.label} to={item.to} className="min-w-0 border border-gray-100 bg-slate-50 p-2.5 transition-colors hover:border-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"><p className="truncate text-[11px] font-medium text-slate-400">{item.label}</p><p className="mt-1 truncate text-sm font-bold text-slate-900 sm:text-base">{item.value}</p></Link>)}
       </div>
 
       <div className="min-h-[220px] w-full min-w-0 flex-1">

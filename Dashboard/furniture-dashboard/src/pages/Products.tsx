@@ -5,7 +5,6 @@ import {
   Package,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Star,
   Trash2,
@@ -20,6 +19,7 @@ import {
   type ProductRecord,
 } from "../services/api";
 import { formatINR, discountPercent, stockState, availableStock } from "../components/products/helpers";
+import StatCard from "../components/common/StatCard";
 import ConfirmDialog from "../components/common/ConfirmDialog";
 
 const STATUS_STYLES: Record<string, string> = {
@@ -39,7 +39,6 @@ const Products = () => {
 
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(() => (location.state as { notice?: string } | null)?.notice || "");
   const [deleteTarget, setDeleteTarget] = useState<ProductRecord | null>(null);
@@ -47,7 +46,7 @@ const Products = () => {
   const [search, setSearch] = useState("");
   const [categoryFilter] = useState("all");
   const [statusFilter] = useState("all");
-  const [stockFilter] = useState("all");
+  const [stockFilter, setStockFilter] = useState<"all" | "available" | "low" | "out">("all");
 
 
   const load = useCallback(async (silent = false) => {
@@ -68,12 +67,6 @@ const Products = () => {
     const interval = window.setInterval(() => void load(true), 30_000);
     return () => window.clearInterval(interval);
   }, [load]);
-
-  const refreshInventory = async () => {
-    setRefreshing(true);
-    await load(true);
-    setRefreshing(false);
-  };
 
   const flash = (message: string) => {
     setNotice(message);
@@ -109,7 +102,8 @@ const Products = () => {
     return products.filter((product) => {
       if (categoryFilter !== "all" && String(product.category_id) !== categoryFilter) return false;
       if (statusFilter !== "all" && product.status !== statusFilter) return false;
-      if (stockFilter !== "all" && stockState(availableStock(product)) !== stockFilter) return false;
+      const stock = stockState(availableStock(product));
+      if (stockFilter === "available" ? stock === "out" : stockFilter !== "all" && stock !== stockFilter) return false;
 
       return (
         term === "" ||
@@ -149,11 +143,11 @@ const Products = () => {
   };
 
   const cards = [
-    { label: "Total products", value: stats.total.toLocaleString("en-IN"), note: "Including all products" },
-    { label: "Available units", value: stats.availableUnits.toLocaleString("en-IN"), note: "Parent stock and active variants" },
-    { label: "Low stock", value: stats.lowStock.toLocaleString("en-IN"), note: "Products with 10 units or fewer" },
-    { label: "Out of stock", value: stats.outOfStock.toLocaleString("en-IN"), note: "Products needing restock" },
-  ];
+    { label: "Total products", filter: "all", value: stats.total.toLocaleString("en-IN"), note: "Including all products" },
+    { label: "Available units", filter: "available", value: stats.availableUnits.toLocaleString("en-IN"), note: "Parent stock and active variants" },
+    { label: "Low stock", filter: "low", value: stats.lowStock.toLocaleString("en-IN"), note: "Products with 10 units or fewer" },
+    { label: "Out of stock", filter: "out", value: stats.outOfStock.toLocaleString("en-IN"), note: "Products needing restock" },
+  ] as const;
 
 
   return (
@@ -165,9 +159,6 @@ const Products = () => {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Products &amp; Inventory</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Live stock from orders and variants; refreshed every 30 seconds
-            </p>
           </div>
 
           <div className="flex flex-wrap gap-3">
@@ -183,12 +174,12 @@ const Products = () => {
 
         {/* Stats */}
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4 sm:gap-4">
-          {cards.map(({ label, value, note }) => (
-            <div key={label} className="rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
+          {cards.map(({ label, filter, value, note }) => (
+            <StatCard key={label} active={stockFilter === filter} onClick={() => { setStockFilter(filter); setSearch(""); }} className="rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
               <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">{label}</p>
               <p className="mt-2 text-3xl font-bold text-green-800">{value}</p>
               <p className="mt-1 text-xs text-slate-500">{note}</p>
-            </div>
+            </StatCard>
           ))}
         </section>
 
@@ -203,9 +194,6 @@ const Products = () => {
               className="w-full rounded-lg border border-gray-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-green-500"
             />
           </div>
-          <button type="button" onClick={() => void refreshInventory()} disabled={refreshing} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-gray-50 disabled:opacity-60">
-            <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} /> Refresh stock
-          </button>
           <Link to="/products/new" state={{ backgroundLocation: location }} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-800">
             <Plus size={16} /> Add product
           </Link>

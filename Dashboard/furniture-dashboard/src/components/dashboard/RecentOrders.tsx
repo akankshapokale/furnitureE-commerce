@@ -64,10 +64,6 @@ const RecentOrders = ({ orders }: RecentOrdersProps) => {
           <h2 className="text-lg font-bold text-slate-900 sm:text-xl">
             Recent Orders
           </h2>
-
-          <p className="mt-1 text-xs text-slate-500 sm:text-sm">
-            Latest furniture orders
-          </p>
         </div>
 
         <button

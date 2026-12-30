@@ -1,11 +1,23 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Outlet } from "react-router-dom";
 import { Menu } from "lucide-react";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
+import NotificationBell from "./NotificationBell";
+import { usePendingReviews } from "../../hooks/usePendingReviews";
+import { useCustomRequestAlerts } from "../../hooks/useCustomRequestAlerts";
 
 const DashboardLayout = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const reviews = usePendingReviews();
+  const requests = useCustomRequestAlerts();
+  const bell = (reviews.allowed || requests.allowed) && (
+    <NotificationBell
+      reviews={reviews.allowed ? reviews.reviews : null}
+      alerts={requests.allowed ? requests.alerts : null}
+      onAlertOpen={requests.markSeen}
+    />
+  );
 
   return (
     <div className="flex min-h-screen bg-white">
@@ -65,16 +77,19 @@ const DashboardLayout = () => {
             </div>
           </div>
 
+          {bell && <div className="ml-auto">{bell}</div>}
         </div>
 
         {/* Desktop Header */}
         <div className="sticky top-0 z-40 hidden lg:block">
-          <Header />
+          <Header notifications={bell} />
         </div>
 
         {/* Page Content */}
         <main className="min-w-0 flex-1">
-          <Outlet />
+          <Suspense fallback={<p className="p-10 text-center text-sm text-slate-500" role="status">Loading...</p>}>
+            <Outlet />
+          </Suspense>
         </main>
 
       </div>

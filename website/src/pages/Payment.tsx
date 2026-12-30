@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -11,23 +11,14 @@ import {
   Wallet,
 } from "lucide-react";
 
-import { API_URL } from "../auth/authContext";
+import { API_URL, useAuth } from "../auth/authContext";
 import { useCart } from "../context/CartContext";
+import { confirmCashOnDelivery, payOnline, PaymentUnconfirmed } from "../services/payments";
 
 type MethodKey = "upi" | "card" | "netbanking" | "cod" | "partial_cod";
 
 // Share of the total paid online for Partial COD (must match the backend).
 const PARTIAL_COD_ADVANCE_RATE = 0.2;
-
-const BANKS = [
-  "State Bank of India",
-  "HDFC Bank",
-  "ICICI Bank",
-  "Axis Bank",
-  "Kotak Mahindra Bank",
-  "Punjab National Bank",
-  "Bank of Baroda",
-];
 
 const METHODS: {
   key: MethodKey;
@@ -75,6 +66,12 @@ const METHOD_LABELS: Record<MethodKey, string> = {
   partial_cod: "Partial COD",
 };
 
+const ONLINE_HINTS: Partial<Record<MethodKey, string>> = {
+  upi: "You will choose your UPI app or enter your UPI ID in the secure Razorpay window.",
+  card: "You will enter your card details in the secure Razorpay window. We never see or store them.",
+  netbanking: "You will choose your bank in the secure Razorpay window.",
+};
+
 const rupees = (value: number) => `₹${value.toLocaleString("en-IN")}`;
 
 const Payment = () => {
@@ -82,70 +79,52 @@ const Payment = () => {
   const navigate = useNavigate();
   const { clearCart } = useCart();
 
-  const amount = Number(
-    searchParams.get("amount") ||
-      sessionStorage.getItem("checkoutTotal") ||
-      0
-  );
+  const { user, token, loading } = useAuth();
 
   const orderId =
     searchParams.get("order_id") || sessionStorage.getItem("currentOrderId");
+
+  // Shown until the order itself has loaded; what is charged always comes from the server.
+  const [amount, setAmount] = useState(() =>
+    Number(searchParams.get("amount") || sessionStorage.getItem("checkoutTotal")) || 0
+  );
 
   const advance = Math.round(amount * PARTIAL_COD_ADVANCE_RATE);
   const balance = amount - advance;
 
   const [method, setMethod] = useState<MethodKey | null>(null);
 
-  const [upiId, setUpiId] = useState("");
-  const [bank, setBank] = useState("");
-  const [cardNumber, setCardNumber] = useState("");
-  const [expiry, setExpiry] = useState("");
-  const [cvv, setCvv] = useState("");
-  const [cardName, setCardName] = useState("");
-
   const [processing, setProcessing] = useState(false);
+  // The payment went through but is not confirmed yet: paying again must not be possible.
+  const [locked, setLocked] = useState(false);
   const [error, setError] = useState("");
 
   const payableNow =
     method === "cod" ? 0 : method === "partial_cod" ? advance : amount;
 
-  const validate = (): string => {
-    if (!method) return "Please choose a payment method.";
-
-    if (method === "upi" && !/^[\w.-]{2,}@[a-zA-Z]{2,}$/.test(upiId.trim())) {
-      return "Please enter a valid UPI ID (e.g. name@bank).";
-    }
-
-    if (method === "netbanking" && !bank) {
-      return "Please choose your bank.";
-    }
-
-    if (method === "card") {
-      if (!/^\d{16}$/.test(cardNumber)) {
-        return "Please enter a valid 16-digit card number.";
-      }
-      if (!/^\d{2}\/\d{2}$/.test(expiry)) {
-        return "Please enter expiry in MM/YY format.";
-      }
-      if (!/^\d{3}$/.test(cvv)) {
-        return "Please enter a valid 3-digit CVV.";
-      }
-      if (!cardName.trim()) {
-        return "Please enter the name on card.";
-      }
-    }
-
-    return "";
-  };
+  useEffect(() => {
+    if (!token || !orderId) return;
+    let active = true;
+    fetch(`${API_URL}/api/orders/${encodeURIComponent(orderId)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (active && body?.data) setAmount(Number(body.data.total_amount));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [token, orderId]);
 
   const handlePayment = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (processing || locked) return;
     setError("");
 
-    const problem = validate();
-
-    if (problem) {
-      setError(problem);
+    if (!method) {
+      setError("Please choose a payment method.");
       return;
     }
 
@@ -154,42 +133,59 @@ const Payment = () => {
       return;
     }
 
+    if (!user || !token) {
+      setError(loading ? "Please wait a moment and try again." : "Please sign in to pay for your order.");
+      return;
+    }
+
     setProcessing(true);
 
     try {
-      // Mock gateway delay for online methods.
-      if (method !== "cod") {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+      const result =
+        method === "cod"
+          ? await confirmCashOnDelivery(token, Number(orderId))
+          : await payOnline(token, Number(orderId), method, user);
+
+      if (result.needs_review) {
+        setLocked(true);
+        throw new Error(
+          `We received your payment, but order ${result.order.order_number} was already closed. Please contact us for a refund.`
+        );
       }
 
-      const response = await fetch(`${API_URL}/api/payments/mock`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ order_id: Number(orderId), method }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result?.message || "Payment failed. Please try again.");
-      }
+      // An order that turned out to be settled already may have used another method.
+      const settledAs: MethodKey =
+        result.amount_paid_online === 0
+          ? "cod"
+          : result.amount_due_on_delivery > 0
+            ? "partial_cod"
+            : method === "cod" || method === "partial_cod" ? "upi" : method;
 
       sessionStorage.setItem(
-        "mockPayment",
+        "lastPayment",
         JSON.stringify({
-          transactionId: result.data.payment.transaction_id,
-          method,
-          methodLabel: METHOD_LABELS[method!],
-          total: amount,
-          paidOnline: result.data.amount_paid_online,
-          dueOnDelivery: result.data.amount_due_on_delivery,
+          orderNumber: result.order.order_number,
+          transactionId: result.payment.transaction_id,
+          method: settledAs,
+          methodLabel: settledAs === method ? METHOD_LABELS[method] : settledAs === "upi" ? "Online" : METHOD_LABELS[settledAs],
+          total: Number(result.order.total_amount),
+          paidOnline: result.amount_paid_online,
+          dueOnDelivery: result.amount_due_on_delivery,
           paymentDate: new Date().toISOString(),
         })
       );
 
-      clearCart();
-      navigate("/payment-success");
+      let fromCart = true;
+      try {
+        fromCart = JSON.parse(sessionStorage.getItem("checkoutData") || "{}").fromCart !== false;
+      } catch {
+        /* unreadable: treat as a cart order */
+      }
+      // "Buy now" skips the cart, so what is in it was not ordered.
+      if (fromCart) clearCart();
+      navigate("/payment-success", { replace: true });
     } catch (err) {
+      if (err instanceof PaymentUnconfirmed) setLocked(true);
       setError(err instanceof Error ? err.message : "Payment failed.");
       setProcessing(false);
     }
@@ -262,107 +258,8 @@ const Payment = () => {
 
                       {selected && (
                         <div className="pay-method-body">
-                          {key === "upi" && (
-                            <div className="checkout-field">
-                              <label htmlFor="upiId">UPI ID</label>
-                              <input
-                                id="upiId"
-                                type="text"
-                                placeholder="name@bank"
-                                value={upiId}
-                                onChange={(e) => setUpiId(e.target.value)}
-                              />
-                              <small>
-                                A payment request will be sent to your UPI app.
-                              </small>
-                            </div>
-                          )}
-
-                          {key === "netbanking" && (
-                            <div className="checkout-field">
-                              <label htmlFor="bank">Choose your bank</label>
-                              <select
-                                id="bank"
-                                value={bank}
-                                onChange={(e) => setBank(e.target.value)}
-                              >
-                                <option value="">Choose an option</option>
-                                {BANKS.map((name) => (
-                                  <option key={name} value={name}>
-                                    {name}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          )}
-
-                          {key === "card" && (
-                            <div className="checkout-fields">
-                              <div className="checkout-field full-width">
-                                <label htmlFor="cardName">Name on Card</label>
-                                <input
-                                  id="cardName"
-                                  type="text"
-                                  placeholder="Enter card holder name"
-                                  value={cardName}
-                                  onChange={(e) => setCardName(e.target.value)}
-                                />
-                              </div>
-
-                              <div className="checkout-field full-width">
-                                <label htmlFor="cardNumber">Card Number</label>
-                                <input
-                                  id="cardNumber"
-                                  type="text"
-                                  inputMode="numeric"
-                                  maxLength={16}
-                                  placeholder="4242424242424242"
-                                  value={cardNumber}
-                                  onChange={(e) =>
-                                    setCardNumber(e.target.value.replace(/\D/g, ""))
-                                  }
-                                />
-                              </div>
-
-                              <div className="checkout-field">
-                                <label htmlFor="expiry">Expiry</label>
-                                <input
-                                  id="expiry"
-                                  type="text"
-                                  maxLength={5}
-                                  placeholder="MM/YY"
-                                  value={expiry}
-                                  onChange={(e) => {
-                                    let value = e.target.value.replace(/\D/g, "");
-
-                                    if (value.length > 2) {
-                                      value = value.slice(0, 2) + "/" + value.slice(2, 4);
-                                    }
-
-                                    setExpiry(value);
-                                  }}
-                                />
-                              </div>
-
-                              <div className="checkout-field">
-                                <label htmlFor="cvv">CVV</label>
-                                <input
-                                  id="cvv"
-                                  type="password"
-                                  inputMode="numeric"
-                                  maxLength={3}
-                                  placeholder="123"
-                                  value={cvv}
-                                  onChange={(e) =>
-                                    setCvv(e.target.value.replace(/\D/g, ""))
-                                  }
-                                />
-                              </div>
-
-                              <p className="pay-hint full-width">
-                                Test card: 4242 4242 4242 4242 · 12/30 · 123
-                              </p>
-                            </div>
+                          {ONLINE_HINTS[key] && (
+                            <p className="pay-hint">{ONLINE_HINTS[key]}</p>
                           )}
 
                           {key === "cod" && (
@@ -402,14 +299,14 @@ const Payment = () => {
               <Lock size={17} />
 
               <span>
-                This is a test payment gateway. No real money will be charged.
+                Online payments are processed securely by Razorpay.
               </span>
             </div>
 
             <button
               type="submit"
               className="checkout-payment-button"
-              disabled={processing || !method}
+              disabled={processing || locked || !method}
             >
               {buttonLabel()}
 
@@ -421,7 +318,7 @@ const Payment = () => {
             <div className="checkout-card">
               <div className="checkout-card-header">
                 <div>
-                  <p className="checkout-step">TEST MODE</p>
+                  <p className="checkout-step">ORDER</p>
 
                   <h2>Payment Summary</h2>
                 </div>

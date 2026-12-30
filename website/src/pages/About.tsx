@@ -211,12 +211,12 @@ const About = () => {
 
       .info-wrap {
         width: 100%;
-        max-width: none;
+        max-width: 1320px;
         margin: 0 auto;
       }
 
       .info-hero {
-        padding: 64px 6%;
+        padding: 64px 4.17%;
       }
 
       .about-page .info-hero h1 {
@@ -232,7 +232,7 @@ const About = () => {
       }
 
       .info-section {
-        padding: 46px 6%;
+        padding: 46px 4.17%;
       }
 
       .about-story {
@@ -483,7 +483,7 @@ const About = () => {
       }
 
       .info-cta {
-        padding: 46px 6%;
+        padding: 46px 4.17%;
         text-align: left;
       }
 

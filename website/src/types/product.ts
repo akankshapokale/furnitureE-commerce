@@ -6,6 +6,7 @@ export type Product = {
   oldPrice?: number;
   discount?: number;
   image: string;
+  hoverImage?: string;
   description?: string;
 };
 

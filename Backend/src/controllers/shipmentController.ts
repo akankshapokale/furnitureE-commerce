@@ -1,5 +1,7 @@
 import { Request, Response } from "express";
 import { pool } from "../config/db";
+import { isCancelled } from "../utils/orders";
+import { inTransaction } from "../utils/payments";
 
 const SHIPMENT_STAGES = new Set([
   "order_placed",
@@ -105,6 +107,9 @@ export const createShipment = async (req: Request, res: Response) => {
       data: result.rows[0],
     });
   } catch (error: any) {
+    if (error?.code === "23505") {
+      return res.status(409).json({ success: false, message: "This order already has a shipment, or the tracking number is in use" });
+    }
     console.error("Create shipment error:", error);
 
     res.status(500).json({
@@ -227,107 +232,67 @@ export const updateShipment = async (
       });
     }
 
-    // Get existing shipment
-    const existingShipment = await pool.query(
-      `SELECT id, order_id, shipment_status
-       FROM shipments
-       WHERE id = $1`,
-      [id]
-    );
+    // The shipment and its order must change together or not at all.
+    const outcome = await inTransaction(async (client) => {
+      const existing = await client.query(`SELECT order_id FROM shipments WHERE id = $1`, [id]);
+      if (existing.rows.length === 0) return { status: 404, message: "Shipment not found" };
 
-    if (existingShipment.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Shipment not found",
-      });
-    }
-
-    // If order_id is being changed, check that order exists
-    if (order_id !== undefined) {
-      const orderCheck = await pool.query(
-        `SELECT id FROM orders WHERE id = $1`,
-        [order_id]
-      );
-
-      if (orderCheck.rows.length === 0) {
-        return res.status(400).json({
-          success: false,
-          message: `Order with id ${order_id} does not exist`,
-        });
+      const finalOrderId = order_id ?? existing.rows[0].order_id;
+      const order = await client.query(`SELECT status FROM orders WHERE id = $1 FOR UPDATE`, [finalOrderId]);
+      if (order.rows.length === 0) return { status: 400, message: `Order with id ${finalOrderId} does not exist` };
+      if (normalizedShipmentStatus !== undefined && isCancelled(order.rows[0].status)) {
+        return { status: 409, message: "This order was cancelled, so its shipment cannot be moved forward" };
       }
-    }
 
-    // Keep existing order_id when order_id is not provided
-    const finalOrderId =
-      order_id !== undefined
-        ? order_id
-        : existingShipment.rows[0].order_id;
-
-    // Update shipment
-    const result = await pool.query(
-      `UPDATE shipments
-       SET
-         order_id = COALESCE($1, order_id),
-         tracking_number = COALESCE($2, tracking_number),
-         courier_name = COALESCE($3, courier_name),
-         shipment_status = COALESCE($4, shipment_status),
-         shipped_at = COALESCE($5, shipped_at),
-         estimated_delivery = COALESCE($6, estimated_delivery),
-         delivered_at = COALESCE($7, delivered_at),
-         shipping_address_id = COALESCE($8, shipping_address_id),
-         updated_at = CURRENT_TIMESTAMP
-       WHERE id = $9
-       RETURNING
-         id,
-         order_id,
-         tracking_number,
-         courier_name,
-         shipment_status,
-         shipped_at,
-         estimated_delivery,
-         delivered_at,
-         shipping_address_id,
-         created_at,
-         updated_at`,
-      [
-        order_id,
-        tracking_number,
-        courier_name,
-        normalizedShipmentStatus,
-        shipped_at ?? (normalizedShipmentStatus === "in_transit" ? new Date().toISOString() : undefined),
-        estimated_delivery,
-        delivered_at ?? (normalizedShipmentStatus === "delivered" ? new Date().toISOString() : undefined),
-        shipping_address_id,
-        id,
-      ]
-    );
-
-    const updatedShipment = result.rows[0];
-
-    // Sync shipment status with related order status
-    if (normalizedShipmentStatus !== undefined) {
-      await pool.query(
-        `UPDATE orders
+      const result = await client.query(
+        `UPDATE shipments
          SET
-           status = $1,
+           order_id = COALESCE($1, order_id),
+           tracking_number = COALESCE($2, tracking_number),
+           courier_name = COALESCE($3, courier_name),
+           shipment_status = COALESCE($4, shipment_status),
+           shipped_at = COALESCE($5, shipped_at),
+           estimated_delivery = COALESCE($6, estimated_delivery),
+           delivered_at = COALESCE($7, delivered_at),
+           shipping_address_id = COALESCE($8, shipping_address_id),
            updated_at = CURRENT_TIMESTAMP
-         WHERE id = $2`,
-        [normalizedShipmentStatus, finalOrderId]
+         WHERE id = $9
+         RETURNING *`,
+        [
+          order_id,
+          tracking_number || null,
+          courier_name,
+          normalizedShipmentStatus,
+          shipped_at ?? (normalizedShipmentStatus === "in_transit" ? new Date().toISOString() : undefined),
+          estimated_delivery,
+          delivered_at ?? (normalizedShipmentStatus === "delivered" ? new Date().toISOString() : undefined),
+          shipping_address_id,
+          id,
+        ]
       );
-    }
+
+      if (normalizedShipmentStatus !== undefined) {
+        await client.query(`UPDATE orders SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`, [normalizedShipmentStatus, finalOrderId]);
+      }
+      return { data: result.rows[0] };
+    });
+
+    if (!outcome.data) return res.status(outcome.status!).json({ success: false, message: outcome.message });
 
     res.status(200).json({
       success: true,
       message: "Shipment updated successfully",
-      data: updatedShipment,
+      data: outcome.data,
     });
   } catch (error: any) {
+    if (error?.code === "23505") {
+      return res.status(409).json({ success: false, message: "That tracking number is already used by another shipment" });
+    }
     console.error("Update shipment error:", error);
 
     res.status(500).json({
       success: false,
       message: "Failed to update shipment",
-      error: error.message,
     });
   }
 };

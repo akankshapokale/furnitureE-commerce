@@ -43,6 +43,8 @@ import {
   type SubCategory,
 } from "../services/api";
 
+import StatCard from "../components/common/StatCard";
+
 // â”€â”€â”€ constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const API_URL = `${API_ORIGIN}/api/website-control`;
 const staffHeaders = (json = false): Record<string, string> => {
@@ -242,7 +244,7 @@ const ProductsModule = ({
   const [deleteTarget, setDeleteTarget] = useState<ProductRecord | null>(null);
   const [search, setSearch] = useState("");
   const [filterCat, setFilterCat] = useState("");
-  const [filterStatus] = useState("");
+  const [view, setView] = useState<"all" | "active" | "rated">("all");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 12;
 
@@ -286,9 +288,17 @@ const ProductsModule = ({
       p.name.toLowerCase().includes(search.toLowerCase()) ||
       (p.sku ?? "").toLowerCase().includes(search.toLowerCase());
     const matchCat = !filterCat || String(p.category_id) === filterCat;
-    const matchStatus = !filterStatus || p.status === filterStatus;
+    const matchStatus = view === "all" || (view === "active" ? p.status === "active" : Number(p.catalog_rating) > 0);
     return matchSearch && matchCat && matchStatus;
   });
+
+  const openView = (next: "all" | "active" | "rated") => {
+    setView(next);
+    setSearch("");
+    setFilterCat("");
+    setPage(1);
+  };
+  const openCategories = () => navigate("/website-control?module=categories");
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
   const ratedProducts = products.filter((product) => Number(product.catalog_rating) > 0);
@@ -349,17 +359,17 @@ const ProductsModule = ({
       {/* Product overview */}
       <section className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         {[
-          { label: "Total Products", value: products.length.toLocaleString("en-IN"), note: "All catalog items" },
-          { label: "Active Products", value: products.filter((product) => product.status === "active").length.toLocaleString("en-IN"), note: "Visible in the store" },
-          { label: "Categories", value: categories.length.toLocaleString("en-IN"), note: "Product groups" },
-          { label: "Subcategories", value: subCategories.length.toLocaleString("en-IN"), note: "Organized under categories" },
-          { label: "Average Rating", value: averageRating, note: `Across ${ratedProducts.length} rated products` },
+          { label: "Total Products", active: view === "all", onClick: () => openView("all"), value: products.length.toLocaleString("en-IN"), note: "All catalog items" },
+          { label: "Active Products", active: view === "active", onClick: () => openView("active"), value: products.filter((product) => product.status === "active").length.toLocaleString("en-IN"), note: "Visible in the store" },
+          { label: "Categories", active: false, onClick: openCategories, value: categories.length.toLocaleString("en-IN"), note: "Product groups" },
+          { label: "Subcategories", active: false, onClick: openCategories, value: subCategories.length.toLocaleString("en-IN"), note: "Organized under categories" },
+          { label: "Average Rating", active: view === "rated", onClick: () => openView("rated"), value: averageRating, note: `Across ${ratedProducts.length} rated products` },
         ].map((stat) => (
-          <div key={stat.label} className="border border-gray-200 bg-white p-4 sm:p-5">
+          <StatCard key={stat.label} active={stat.active} onClick={stat.onClick} className="border border-gray-200 bg-white p-4 sm:p-5">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{stat.label}</p>
             <p className="mt-2 text-2xl font-bold text-slate-900">{stat.value}</p>
             <p className="mt-1 text-xs text-slate-500">{stat.note}</p>
-          </div>
+          </StatCard>
         ))}
       </section>
       {/* Toolbar */}
@@ -482,7 +492,7 @@ const ProductsModule = ({
             onClick={() => setPage((p) => p - 1)}
             className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-40 transition"
           >
-            â† Prev
+            ← Prev
           </button>
           {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
             <button
@@ -502,7 +512,7 @@ const ProductsModule = ({
             onClick={() => setPage((p) => p + 1)}
             className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-40 transition"
           >
-            Next â†’
+            Next →
           </button>
         </div>
       )}
@@ -588,8 +598,8 @@ const BannersModule = ({
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newBanner.title.trim() || !newBanner.image_url.trim()) {
-      onToast("Banner title and image are required", "error");
+    if (!newBanner.image_url.trim()) {
+      onToast("Banner image is required", "error");
       return;
     }
     setSaving(true);
@@ -718,11 +728,11 @@ const BannersModule = ({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600">
-                Title *
+                Title (optional)
               </label>
               <input
                 className={inputCls}
-                required
+                maxLength={255}
                 value={newBanner.title}
                 onChange={(e) =>
                   setNewBanner((b) => ({ ...b, title: e.target.value }))
@@ -768,12 +778,12 @@ const BannersModule = ({
                     ) : (
                       <Upload className="h-4 w-4" />
                     )}
-                    {uploading ? "Uploadingâ€¦" : "Upload Image"}
+                    {uploading ? "Uploading…" : "Upload Image"}
                   </button>
                   <span className="text-xs text-gray-400">or</span>
                   <input
                     className={`${inputCls} flex-1`}
-                    placeholder="â€¦or paste image URL"
+                    placeholder="…or paste image URL"
                     value={newBanner.image_url}
                     onChange={(e) => {
                       setNewBanner((b) => ({ ...b, image_url: e.target.value }));
@@ -852,7 +862,7 @@ const BannersModule = ({
             {banner.image_url ? (
               <img
                 src={getMediaUrl(banner.image_url)}
-                alt={banner.title}
+                alt={banner.title || `Banner ${index + 1}`}
                 className="h-full w-full object-contain"
                 onError={(e) => {
                   e.currentTarget.style.visibility = "hidden";
@@ -1183,7 +1193,6 @@ const OffersModule = () => {
   );
 };
 
-
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // COMING SOON â€” generic placeholder for modules not yet built
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
@@ -1238,11 +1247,10 @@ const moduleLabels: Record<Module, string> = {
 
 const WebsiteControl = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeModule, setActiveModule] = useState<Module | null>(() =>
-    searchParams.get("module") === "categories" ? "categories" : null
-  );
+  // The URL holds the open module, so refresh, back and links all keep it.
+  const moduleParam = searchParams.get("module");
+  const activeModule = moduleParam && moduleParam in moduleLabels ? (moduleParam as Module) : null;
   const selectModule = (module: Module | null) => {
-    setActiveModule(module);
     setSearchParams(module ? { module } : {});
   };
   const [toast, setToast] = useState<{
@@ -1393,9 +1401,6 @@ const WebsiteControl = () => {
         {!activeModule ? (
           /* â”€â”€ CMS MODULE GRID â”€â”€ */
           <div>
-            <p className="mb-6 text-sm text-gray-500">
-              Select a section below to manage your website content.
-            </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {CMS_MODULES.map((mod) => {
                 const Icon = mod.icon;

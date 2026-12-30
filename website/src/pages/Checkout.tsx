@@ -1,10 +1,11 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Lock } from "lucide-react";
-import { useCart, type CartProduct } from "../context/CartContext";
+import { useCart, withServerPrice, type CartProduct, type ServerPrice } from "../context/CartContext";
 import { useCallback, useEffect, useState } from "react";
-import { API_URL, useAuth } from "../auth/authContext";
+import { API_URL, useAuth, type AuthUser } from "../auth/authContext";
 import "./account.css";
 import LazyImage from "../components/common/LazyImage";
+import SignInModal from "../components/SignInModal";
 
 interface Address {
   id: number;
@@ -24,8 +25,24 @@ const EMPTY_ADDRESS = {
   postal_code: "",
 };
 
+// The same cart and address always use the same key, so pressing the button twice, reloading or
+// coming back from the payment page continues one order instead of creating several.
+const CHECKOUT_KEY = "checkoutKey";
+
+const checkoutKeyFor = (fingerprint: string, renew = false): string => {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CHECKOUT_KEY) || "null");
+    if (!renew && saved?.fingerprint === fingerprint) return saved.key;
+  } catch {
+    /* start a new checkout */
+  }
+  const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  sessionStorage.setItem(CHECKOUT_KEY, JSON.stringify({ fingerprint, key }));
+  return key;
+};
+
 const Checkout = () => {
-  const { cartItems } = useCart();
+  const { cartItems, updatePrices } = useCart();
   const { user, token, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -41,6 +58,17 @@ const Checkout = () => {
   const [savingAddress, setSavingAddress] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState("");
+  const [signInOpen, setSignInOpen] = useState(false);
+  const closeSignIn = useCallback(() => setSignInOpen(false), []);
+
+  // New customers complete their profile first and then come back to this checkout.
+  const handleSignedIn = (account: AuthUser) => {
+    setSignInOpen(false);
+    if (!account.phone) {
+      navigate("/register", { state: { returnTo: "/checkout", returnState: location.state } });
+    }
+  };
 
   const deliveryCharge = subtotal >= 50000 || subtotal === 0 ? 0 : 499;
   const total = subtotal + deliveryCharge;
@@ -129,74 +157,73 @@ const Checkout = () => {
     event.preventDefault();
 
     if (isSubmitting) return;
+    setOrderError("");
+
+    if (!user?.id) {
+      setSignInOpen(true);
+      return;
+    }
+
+    const shippingAddress = addresses?.find((a) => a.id === selectedId);
+
+    if (!shippingAddress) {
+      setOrderError(
+        showForm
+          ? "Please fill in and save your delivery address to continue."
+          : "Please select or add a delivery address to continue."
+      );
+      document.getElementById("address_line1")?.focus();
+      return;
+    }
 
     try {
       setIsSubmitting(true);
 
-      if (!user?.id) {
-        alert("Please login before placing an order.");
-        setIsSubmitting(false);
-        return;
-      }
+      // The server works out names, prices, totals and the order number. unit_price only tells it
+      // what the customer saw, so that a change is pointed out rather than charged silently.
+      const order = {
+        shipping_address_id: shippingAddress.id,
+        items: checkoutItems.map((item) => ({
+          product_id: item.id,
+          variant_id: item.variantId ?? null,
+          variant_name: item.variantName ?? null,
+          custom_size_request_id: item.customSizeRequestId ?? null,
+          quantity: item.quantity,
+          unit_price: item.price,
+        })),
+      };
+      const fingerprint = JSON.stringify([user.id, order]);
 
-      const shippingAddress = addresses?.find((a) => a.id === selectedId);
-
-      if (!shippingAddress) {
-        alert("Please select or add a delivery address.");
-        setIsSubmitting(false);
-        return;
-      }
-
-      // Create order
-      const orderNumber = `ORD-${Date.now()}`;
-
-      const orderResponse = await fetch(
-        `${API_URL}/api/orders`,
-        {
+      const placeOrder = async (newKey: boolean) => {
+        const response = await fetch(`${API_URL}/api/orders`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({
-            order_number: orderNumber,
-            user_id: user.id,
-            shipping_address_id: shippingAddress.id,
-            subtotal: subtotal,
-            discount_amount: 0,
-            shipping_charge: deliveryCharge,
-            tax_amount: 0,
-            total_amount: total,
-            status: "pending",
-            payment_status: "pending",
-            notes: null,
-            items: checkoutItems.map((item) => ({
-              product_id: item.id,
-              variant_id: item.variantId ?? null,
-              custom_size_request_id: item.customSizeRequestId ?? null,
-              product_name: item.variantName ? `${item.name} - ${item.variantName}` : item.name,
-              sku: null,
-              quantity: item.quantity,
-              unit_price: item.price,
-              discount_amount: 0,
-              total_price: item.price * item.quantity,
-            })),
-          }),
+          body: JSON.stringify({ ...order, idempotency_key: checkoutKeyFor(fingerprint, newKey) }),
+        });
+        return { ok: response.ok, body: await response.json() };
+      };
+
+      let result = await placeOrder(false);
+      if (result.body?.code === "ORDER_CLOSED") result = await placeOrder(true);
+
+      if (result.body?.code === "PRICE_CHANGED") {
+        const prices: ServerPrice[] = result.body.data.items;
+        if (buyNowItem) {
+          navigate("/checkout", { replace: true, state: { buyNowItem: withServerPrice(buyNowItem, prices) } });
+        } else {
+          updatePrices(prices);
         }
-      );
-
-      const orderData = await orderResponse.json();
-
-      if (!orderResponse.ok) {
-        throw new Error(
-          orderData?.message || "Failed to create order."
-        );
       }
 
-      const orderId =
-        orderData?.data?.id ??
-        orderData?.id ??
-        orderData?.data?.order?.id;
+      if (!result.ok) {
+        throw new Error(result.body?.message || "Failed to create order.");
+      }
+
+      const { id: orderId, order_number: orderNumber, total_amount } = result.body.data;
+      const orderTotal = Number(total_amount);
 
       if (!orderId) {
         throw new Error("Order was created but order ID was not received.");
@@ -221,6 +248,7 @@ sessionStorage.setItem(
 
     orderId: orderId,
     orderNumber: orderNumber,
+    fromCart: !buyNowItem,
 
     items: checkoutItems.map((item) => ({
       id: item.id,
@@ -240,7 +268,7 @@ sessionStorage.setItem(
 
       sessionStorage.setItem(
         "checkoutTotal",
-        total.toString()
+        String(orderTotal)
       );
 
       sessionStorage.setItem(
@@ -255,12 +283,12 @@ sessionStorage.setItem(
 
       // Go to payment
       navigate(
-        `/payment?order_id=${orderId}&amount=${total}`
+        `/payment?order_id=${orderId}&amount=${orderTotal}`
       );
     } catch (error: any) {
       console.error("Checkout error:", error);
 
-      alert(
+      setOrderError(
         error?.message ||
           "Something went wrong while creating your order."
       );
@@ -324,10 +352,18 @@ sessionStorage.setItem(
               </div>
 
               {authLoading ? null : !user ? (
-                <p className="checkout-address-note">
-                  Please <Link to="/login">sign in</Link> to choose a delivery
-                  address.
-                </p>
+                <div className="checkout-signin">
+                  <p className="checkout-address-note">
+                    Sign in to choose or add a delivery address.
+                  </p>
+                  <button
+                    type="button"
+                    className="acct-btn"
+                    onClick={() => setSignInOpen(true)}
+                  >
+                    SIGN IN
+                  </button>
+                </div>
               ) : (
                 <>
                   {addresses === null && !addressError && (
@@ -493,10 +529,16 @@ sessionStorage.setItem(
               </span>
             </div>
 
+            {orderError && (
+              <div className="acct-msg error checkout-order-error" role="alert">
+                {orderError}
+              </div>
+            )}
+
             <button
               type="submit"
               className="checkout-payment-button"
-              disabled={isSubmitting || !selectedId}
+              disabled={isSubmitting || authLoading}
             >
               {isSubmitting
                 ? "Processing..."
@@ -604,6 +646,15 @@ sessionStorage.setItem(
 
         </div>
       </div>
+
+      {signInOpen && (
+        <SignInModal
+          title="Sign in to continue"
+          text="Please sign in to add your delivery address and continue to payment. Your items stay in your order."
+          onClose={closeSignIn}
+          onSignedIn={handleSignedIn}
+        />
+      )}
     </section>
   );
 };

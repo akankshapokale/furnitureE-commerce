@@ -35,7 +35,7 @@ export default function AccountLayout({
           .acct-page {
             width: 100%;
             min-height: 60vh;
-            padding: 32px 5%;
+            padding: 32px 4.17%;
             box-sizing: border-box;
           }
 
@@ -44,7 +44,7 @@ export default function AccountLayout({
             grid-template-columns: 260px minmax(0, 1fr);
             gap: 28px;
             width: 100%;
-            max-width: 1280px;
+            max-width: 1320px;
             margin: 0 auto;
             align-items: start;
           }
@@ -140,7 +140,7 @@ export default function AccountLayout({
         .acct-page {
           width: 100%;
           min-height: 60vh;
-          padding: 32px 5%;
+          padding: 32px 4.17%;
           box-sizing: border-box;
         }
 
@@ -149,7 +149,7 @@ export default function AccountLayout({
           grid-template-columns: 260px minmax(0, 1fr);
           gap: 28px;
           width: 100%;
-          max-width: 1280px;
+          max-width: 1320px;
           margin: 0 auto;
           align-items: start;
         }

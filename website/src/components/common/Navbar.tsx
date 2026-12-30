@@ -15,7 +15,11 @@ import { useWishlist } from "../../context/WishlistContext";
 import AccountMenu from "../AccountMenu";
 import { categoriesData, groupSubcategories, getCategoryHeadings } from "../../data/categoriesData";
 
-const COMING_SOON_IDS = new Set(["home-furniture"]);
+const COMING_SOON: Record<string, "home" | "racks"> = {
+  "home-furniture": "home",
+  "metal-racks": "racks",
+};
+const COMING_SOON_IDS = new Set(Object.keys(COMING_SOON));
 
 const Navbar = () => {
   const { cartCount } = useCart();
@@ -28,7 +32,11 @@ const Navbar = () => {
   const [openCatId, setOpenCatId] = useState<string | null>(null);
   const [openHeadingId, setOpenHeadingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [comingSoonCategory, setComingSoonCategory] = useState<"office" | "home" | null>(null);
+  const [comingSoonCategory, setComingSoonCategory] = useState<"home" | "racks" | null>(null);
+  // Links that open a coming-soon category directly (footer, home tiles, mobile bar) show the popup too.
+  const [dismissedVisit, setDismissedVisit] = useState<string | null>(null);
+  const visitedCategory = COMING_SOON[location.pathname.match(/^\/category\/([^/]+)/)?.[1] ?? ""];
+  const popupCategory = comingSoonCategory ?? (dismissedVisit === location.key ? null : visitedCategory);
   const categoryNavRef = useRef<HTMLDivElement>(null);
 
   // Close the mobile menu and modal on Escape.
@@ -38,13 +46,14 @@ const Navbar = () => {
         setMobileOpen(false);
         setOpenCatId(null);
         setComingSoonCategory(null);
+        setDismissedVisit(location.key);
       }
     };
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [location.key]);
 
   useEffect(() => {
     const closeOnOutsideClick = (event: MouseEvent) => {
@@ -65,7 +74,7 @@ const Navbar = () => {
   const handleCategoryNavigate = (catId: string) => {
     setOpenCatId(null);
     if (COMING_SOON_IDS.has(catId)) {
-      setComingSoonCategory(catId.includes("office") ? "office" : "home");
+      setComingSoonCategory(COMING_SOON[catId]);
       return;
     }
     navigate(`/category/${catId}`);
@@ -88,7 +97,7 @@ const Navbar = () => {
       return;
     }
     if (COMING_SOON_IDS.has(catId)) {
-      setComingSoonCategory("home");
+      setComingSoonCategory(COMING_SOON[catId]);
       return;
     }
     setMobileOpen(false);
@@ -1335,7 +1344,6 @@ const Navbar = () => {
         {!location.pathname.startsWith("/category") && <div className="ws-catbar" ref={categoryNavRef}>
           <div className="ws-catbar-inner">
             {categoriesData.map((cat) => {
-              const isSoon = COMING_SOON_IDS.has(cat.id);
               const isActive = location.pathname.startsWith(`/category/${cat.id}`);
               const isOpen = openCatId === cat.id;
 
@@ -1349,16 +1357,15 @@ const Navbar = () => {
                   <button
                     type="button"
                     className={`ws-cat-btn${isActive || isOpen ? " active" : ""}`}
-                    onClick={() => { if (openCatId !== cat.id) { setOpenHeadingId(null); setOpenCatId(cat.id); } else { handleCategoryNavigate(cat.id); } }}
+                    onClick={() => { if (openCatId !== cat.id && cat.subcategories.length) { setOpenHeadingId(null); setOpenCatId(cat.id); } else { handleCategoryNavigate(cat.id); } }}
                     aria-current={isActive ? "page" : undefined}
                     aria-expanded={isOpen}
                     aria-haspopup="true"
                   >
                     {cat.name}
-                    {isSoon && <span className="ws-cat-badge soon" />}
                     <ChevronDown size={13} className={`ws-cat-chevron${isOpen ? " open" : ""}`} />
                   </button>
-                  {isOpen && (
+                  {isOpen && cat.subcategories.length > 0 && (
                     <div className={`ws-category-dropdown${cat.id === "home-furniture" ? " ws-category-dropdown-home" : ""}`}>
                       {(cat.id === "office-furniture" || cat.id === "outdoor-furniture" || cat.id === "cupboards-almirahs" || cat.id === "bunk-beds") ? (
                         <div className="ws-category-dropdown-headings">
@@ -1518,9 +1525,7 @@ const Navbar = () => {
   className="ws-drawer-cat-btn"
   onClick={() => {
     if (isSoon) {
-      setComingSoonCategory(
-        cat.id.includes("office") ? "office" : "home"
-      );
+      setComingSoonCategory(COMING_SOON[cat.id]);
       setMobileOpen(false);
     } else {
       setMobileExpandedId(isExpanded ? null : cat.id);
@@ -1579,10 +1584,13 @@ const Navbar = () => {
       )}
 
       {/* Coming Soon Modal */}
-      {comingSoonCategory && (
+      {popupCategory && (
         <ComingSoonModal
-          category={comingSoonCategory}
-          onClose={() => setComingSoonCategory(null)}
+          category={popupCategory}
+          onClose={() => {
+            setComingSoonCategory(null);
+            setDismissedVisit(location.key);
+          }}
         />
       )}
     </>

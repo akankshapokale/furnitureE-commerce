@@ -7,6 +7,16 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://images.unsplash.com" crossorigin />
+    <link rel="preconnect" href="https://res.cloudinary.com" />
+    <link rel="preconnect" href="%VITE_API_URL%" crossorigin />
+    <script>
+      // Ask for the home banners now rather than after the app has downloaded and started.
+      if (location.pathname === "/") {
+        window.__heroBanners = fetch("%VITE_API_URL%".replace(/\/+$/, "") + "/api/website-control/hero-banners")
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .catch(function () { return null; });
+      }
+    </script>
     <title>Staging Spaces</title>
   </head>
   <body>

@@ -4,18 +4,28 @@ import {
   Truck,
   Package,
   Clock3,
-  MoreHorizontal,
+  Eye,
 } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { useOrderRows } from "../hooks/useOrderRows";
+import { DISPATCHED_STATUSES } from "../utils/orderStatus";
+import { exportOrders } from "../utils/exportOrders";
+import StatCard from "../components/common/StatCard";
+import { matchesOrderSearch, useOrderRows } from "../hooks/useOrderRows";
 
 const Dispatched = () => {
-  const { rows: dispatchedOrders, loading, error } = useOrderRows(["dispatched", "shipped"]);
+  const { rows: dispatchedOrders, loading, error } = useOrderRows(DISPATCHED_STATUSES);
   const inTransit = dispatchedOrders.filter(
     (order) => order.shipmentStatus === "in_transit" || order.shipmentStatus === "in transit"
   ).length;
   const expectedSoon = dispatchedOrders.filter((order) => order.expectedSoon).length;
+
+  const [search, setSearch] = useState("");
+  const [view, setView] = useState<"all" | "transit" | "soon">("all");
+  const visibleOrders = dispatchedOrders.filter((order) =>
+    matchesOrderSearch(order, search) && (view === "all" || (view === "soon" ? order.expectedSoon : ["in_transit", "in transit"].includes(order.shipmentStatus)))
+  );
 
   return (
     <div className="min-h-screen bg-white">
@@ -27,14 +37,12 @@ const Dispatched = () => {
             <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
               Dispatched Orders
             </h1>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Track orders that have been dispatched to customers
-            </p>
           </div>
 
           <button
             type="button"
+            onClick={() => exportOrders(visibleOrders, "dispatched-orders")}
+            disabled={loading || visibleOrders.length === 0}
             className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 text-sm font-semibold text-white transition hover:bg-green-700 sm:w-auto"
           >
             <Download className="h-4 w-4" />
@@ -46,7 +54,7 @@ const Dispatched = () => {
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
 
           {/* Dispatched */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <StatCard active={view === "all"} onClick={() => setView("all")} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -66,10 +74,10 @@ const Dispatched = () => {
             <p className="mt-4 text-xs text-slate-400">
               Orders handed over to courier
             </p>
-          </div>
+          </StatCard>
 
           {/* In Transit */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <StatCard active={view === "transit"} onClick={() => setView("transit")} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -89,10 +97,10 @@ const Dispatched = () => {
             <p className="mt-4 text-xs text-blue-600">
               Currently on the way
             </p>
-          </div>
+          </StatCard>
 
           {/* Expected Soon */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <StatCard active={view === "soon"} onClick={() => setView("soon")} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-500">
@@ -112,7 +120,7 @@ const Dispatched = () => {
             <p className="mt-4 text-xs text-slate-400">
               Expected within 2 days
             </p>
-          </div>
+          </StatCard>
         </div>
 
         {/* Filters */}
@@ -125,6 +133,8 @@ const Dispatched = () => {
 
               <input
                 type="text"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search order, customer or tracking ID..."
                 className="h-10 w-full rounded-lg border border-gray-200 bg-white pl-10 pr-4 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-green-500 focus:ring-1 focus:ring-green-500"
               />
@@ -145,14 +155,10 @@ const Dispatched = () => {
               <h2 className="text-lg font-bold text-slate-900">
                 Dispatched Orders
               </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Orders currently dispatched or in transit
-              </p>
             </div>
 
             <span className="w-fit rounded-full bg-purple-50 px-3 py-1 text-xs font-semibold text-purple-700">
-              {dispatchedOrders.length} Dispatched
+              {visibleOrders.length} Dispatched
             </span>
           </div>
 
@@ -219,7 +225,7 @@ const Dispatched = () => {
                   </tr>
                 )}
 
-                {!loading && !error && dispatchedOrders.length === 0 && (
+                {!loading && !error && visibleOrders.length === 0 && (
                   <tr>
                     <td colSpan={9} className="px-6 py-10 text-center text-sm text-slate-400">
                       No orders found.
@@ -227,7 +233,7 @@ const Dispatched = () => {
                   </tr>
                 )}
 
-                {dispatchedOrders.map((order) => (
+                {visibleOrders.map((order) => (
                   <tr
                     key={order.dbId}
                     className="border-b border-gray-100 last:border-0 transition-colors hover:bg-slate-50/60"
@@ -279,12 +285,13 @@ const Dispatched = () => {
                     </td>
 
                     <td className="px-6 py-4 text-right">
-                      <button
-                        type="button"
+                      <Link
+                        to={`/orders/${order.dbId}`}
+                        aria-label={`View order ${order.id}`}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                       >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
+                        <Eye className="h-4 w-4" />
+                      </Link>
                     </td>
                   </tr>
                 ))}

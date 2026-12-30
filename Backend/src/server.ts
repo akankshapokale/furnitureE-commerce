@@ -1,119 +1,16 @@
+import "./config/env";
 
-// Load .env before importing controllers that may read configuration at module load.
-import "dotenv/config";
-
-import express = require("express");
-import cors = require("cors");
-import path = require("path");
-
+import fs from "fs";
+import path from "path";
+import app from "./app";
 import { pool } from "./config/db";
-import userRoutes from "./routes/userRoutes";
-import productRoutes from "./routes/productRoutes";
-import categoryRoutes from "./routes/categoryRoutes";
-import subCategoryRoutes from "./routes/subCategoryRoutes";
-import shipmentRoutes from "./routes/shipmentRoutes";
-import orderRoutes from "./routes/orderRoutes";
-import paymentRoutes from "./routes/paymentRoutes";
-import authRoutes from "./routes/authRoutes";
-import addressRoutes from "./routes/addressRoutes";
-import orderItemRoutes from "./routes/orderItemRoutes";
-import peopleRoutes from "./routes/peopleRoutes";
-import websiteControlRoutes from "./routes/websiteControlRoutes";
-import websiteContentRoutes from "./routes/websiteContentRoutes";
-import offerRoutes from "./routes/offerRoutes";
-import reviewRoutes from "./routes/reviewRoutes";
-import uploadRoutes from "./routes/uploadRoutes";
-import customSizeRequestRoutes from "./routes/customSizeRequestRoutes";
-
-const app = express();
+import { validateEnv } from "./config/env";
+import { expireUnpaidOrders } from "./utils/payments";
 
 const PORT = Number(process.env.PORT) || 5000;
+const EXPIRY_CHECK_MS = 5 * 60_000;
 
-// Middleware
-
-app.use(
-  cors({
-    origin: true,
-    credentials: true,
-  })
-);
-
-app.use(express.json());
-
-// Disable all caching so browsers always get fresh images and API data
-app.use((_req, res, next) => {
-  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-  res.setHeader("Pragma", "no-cache");
-  res.setHeader("Expires", "0");
-  next();
-});
-
-// Serve static images from website/public so relative image paths work everywhere
-const publicPath = path.join(__dirname, "../../website/public");
-const noCache = { maxAge: 0, etag: false, lastModified: false };
-app.use(express.static(publicPath, noCache));
-app.use('/uploads', express.static(path.join(publicPath, 'uploads'), noCache));
-
-// Root route
-app.get("/", (_req, res) => {
-  res.json({
-    message: "Furniture Backend API is running",
-  });
-});
-
-// Database test
-app.get("/api/test-db", async (_req, res) => {
-  try {
-    const result = await pool.query("SELECT NOW()");
-
-    res.json({
-      message: "Database connected successfully",
-      time: result.rows[0].now,
-    });
-  } catch (error) {
-    console.error("Database error:", error);
-
-    res.status(500).json({
-      message: "Database connection failed",
-    });
-  }
-});
-
-// Auth routes
-app.use("/api/auth", authRoutes);
-
-// User routes
-app.use("/api/users", userRoutes);
-
-// Employee management (admin only)
-app.use("/api/people", peopleRoutes);
-
-app.use("/api/products", productRoutes);
-
-app.use("/api/categories", categoryRoutes);
-
-app.use("/api/sub-categories", subCategoryRoutes);
-
-app.use("/api/shipments", shipmentRoutes);
-
-app.use("/api/orders", orderRoutes);
-
-app.use("/api/payments", paymentRoutes);
-
-app.use("/api/addresses", addressRoutes);
-
-app.use("/api/order-items", orderItemRoutes);
-
-app.use("/api/website-control", websiteControlRoutes);
-app.use("/api/website-content", websiteContentRoutes);
-
-app.use("/api/offers", offerRoutes);
-
-app.use("/api/reviews", reviewRoutes);
-
-app.use("/api/custom-size-requests", customSizeRequestRoutes);
-
-app.use("/api/upload", uploadRoutes);
+validateEnv();
 
 // Keep the staff schema present across local and deployed databases. This is
 // idempotent and avoids staff creation failing when a deployment has not yet
@@ -225,10 +122,35 @@ const startServer = async () => {
   } catch (error) {
     console.warn("Warning: Custom size request schema setup skipped:", (error as Error).message);
   }
-  // Always start the server
-  app.listen(PORT, () => {
+  try {
+    // Additive and idempotent. Ordering and paying depend on it, so say so loudly if it fails.
+    await pool.query(fs.readFileSync(path.join(__dirname, "../migrations/046_payment_integrity.sql"), "utf8"));
+  } catch (error) {
+    console.error("Migration 046_payment_integrity failed, checkout will not work:", (error as Error).message);
+  }
+
+  const server = app.listen(PORT, (error) => {
+    if (error) {
+      console.error(`Could not start on port ${PORT}:`, error.message);
+      process.exit(1);
+    }
     console.log(`Server running on http://localhost:${PORT}`);
   });
+
+  const expiryTimer = setInterval(() => {
+    expireUnpaidOrders().catch((error) => console.error("Unpaid order check failed:", error));
+  }, EXPIRY_CHECK_MS);
+
+  // Let requests in progress (a payment, for example) finish before a redeploy stops the process.
+  const shutDown = () => {
+    clearInterval(expiryTimer);
+    server.close(() => void pool.end().finally(() => process.exit(0)));
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+  process.once("SIGTERM", shutDown);
+  process.once("SIGINT", shutDown);
 };
+
+process.on("unhandledRejection", (error) => console.error("Unhandled rejection:", error));
 
 void startServer();

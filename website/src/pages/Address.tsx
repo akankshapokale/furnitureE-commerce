@@ -65,7 +65,6 @@ export default function Addresses() {
   const load = useCallback(async () => {
     const body = await call("");
     
-    console.log("Fetched Addresses:", body.data);
     setAddresses(body.data || []);
   }, [call]);
 

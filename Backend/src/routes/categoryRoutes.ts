@@ -9,14 +9,20 @@ import {
   deleteCategory,
 } from "../controllers/categoryController";
 
-import { requirePermission } from "../middleware/staff";
+import { numericId } from "../middleware/http";
+import { requireAnyPermission, requirePermission } from "../middleware/staff";
+import { publicCache } from "../utils/cache";
 
 const router = express.Router();
 
-router.get("/admin", requirePermission("products"), (req: Request, res: Response) => getCategories(req, res, true));
-router.get("/", (req: Request, res: Response) => getCategories(req, res, false));
-router.get("/admin/:id", requirePermission("products"), (req: Request, res: Response) => getCategoryById(req, res, true));
-router.get("/:id", (req: Request, res: Response) => getCategoryById(req, res, false));
+router.param("id", numericId);
+
+const canReadCatalogue = requireAnyPermission("products", "website-control", "sales", "reports");
+
+router.get("/admin", canReadCatalogue, (req: Request, res: Response) => getCategories(req, res, true));
+router.get("/", publicCache, (req: Request, res: Response) => getCategories(req, res, false));
+router.get("/admin/:id", canReadCatalogue, (req: Request, res: Response) => getCategoryById(req, res, true));
+router.get("/:id", publicCache, (req: Request, res: Response) => getCategoryById(req, res, false));
 router.post("/", requirePermission("products"), createCategory);
 router.put("/:id", requirePermission("products"), updateCategory);
 router.delete("/:id", requirePermission("products"), deleteCategory);

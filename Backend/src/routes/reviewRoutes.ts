@@ -6,9 +6,12 @@ import {
   updateReview,
   deleteReview,
 } from "../controllers/reviewController";
+import { numericId } from "../middleware/http";
 import { requirePermission } from "../middleware/staff";
 
 const router = express.Router();
+
+router.param("id", numericId);
 
 // Moderation tools for the dashboard. Reading approved reviews and customers submitting
 // one live under /api/products/:id/reviews.

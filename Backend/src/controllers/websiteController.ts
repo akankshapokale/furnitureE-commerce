@@ -10,9 +10,11 @@ const asText = (value: unknown, max = 2000): string | null =>
 const validId = (value: unknown): value is string => typeof value === "string" && /^\d+$/.test(value) && Number(value) > 0;
 
 const bannerValues = (body: Record<string, unknown>, partial = false) => {
-  const title = asText(body.title, 255);
+  // The title is optional: a banner image may already carry its own text.
+  if (body.title !== undefined && body.title !== null && typeof body.title !== "string") return { error: "title must be a string" };
+  const title = partial && body.title === undefined ? undefined : String(body.title ?? "").trim();
+  if (title && title.length > 255) return { error: "Title must be at most 255 characters" };
   const imageUrl = asText(body.image_url, 2048);
-  if ((!partial || body.title !== undefined) && !title) return { error: "Title is required (max 255 characters)" };
   if ((!partial || body.image_url !== undefined) && !imageUrl) return { error: "A valid image URL is required" };
   if (body.is_active !== undefined && typeof body.is_active !== "boolean") return { error: "is_active must be a boolean" };
   for (const key of ["eyebrow", "button_text"] as const) {
@@ -35,7 +37,6 @@ const bannerValues = (body: Record<string, unknown>, partial = false) => {
 
 export const getHeroBanners = async (_req: Request, res: Response) => {
   try {
-    res.set({ "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate", Pragma: "no-cache", Expires: "0" });
     const result = await pool.query(
       `SELECT * FROM hero_banners WHERE is_active = true ORDER BY display_order ASC, id ASC`
     );

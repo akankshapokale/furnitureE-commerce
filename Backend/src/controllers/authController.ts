@@ -9,7 +9,7 @@ const USER_COLUMNS =
 
 const googleClient = new OAuth2Client();
 
-const signToken = (user: { id: number; role: string }) => {
+export const signToken = (user: { id: number; role: string }) => {
   const secret = process.env.JWT_SECRET;
 
   if (!secret) {
@@ -17,6 +17,7 @@ const signToken = (user: { id: number; role: string }) => {
   }
 
   return jwt.sign({ sub: String(user.id), role: user.role }, secret, {
+    algorithm: "HS256",
     expiresIn: (process.env.JWT_EXPIRES_IN || "7d") as jwt.SignOptions["expiresIn"],
   });
 };
@@ -87,9 +88,11 @@ export const googleLogin = async (req: Request, res: Response) => {
     }
 
     if (result.rows.length === 0) {
+      // Two first sign-ins at once (double click, two tabs) must end in one account.
       result = await pool.query(
         `INSERT INTO users (name, email, role, google_id, avatar_url, auth_provider)
          VALUES ($1, $2, 'customer', $3, $4, 'google')
+         ON CONFLICT (google_id) WHERE google_id IS NOT NULL DO UPDATE SET avatar_url = COALESCE(EXCLUDED.avatar_url, users.avatar_url)
          RETURNING ${USER_COLUMNS}`,
         [name, email, googleId, avatarUrl]
       );
@@ -274,7 +277,7 @@ export const login =async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
       return res.status(400).json({
         success: false,
         message: "Email and password are required",

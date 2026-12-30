@@ -9,14 +9,20 @@ import {
   type ReactNode,
 } from "react";
 
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface ToastMessage {
   id: number;
   title: string;
   text: string;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  showToast: (title: string, text: string) => void;
+  showToast: (title: string, text: string, action?: ToastAction) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -37,7 +43,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToast(null);
   }, []);
 
-  const showToast = useCallback((title: string, text: string) => {
+  const showToast = useCallback((title: string, text: string, action?: ToastAction) => {
     if (timer.current) {
       clearTimeout(timer.current);
     }
@@ -46,6 +52,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       id: Date.now(),
       title,
       text,
+      action,
     });
 
     timer.current = setTimeout(() => {
@@ -88,7 +95,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           border-left: 4px solid #1f1f1f;
           border-radius: 10px;
           box-shadow: 0 12px 34px rgba(0, 0, 0, 0.14);
-          font-family: Inter, Arial, sans-serif;
+          font-family: "Inter", sans-serif;
           animation: toast-in 0.3s ease;
         }
 
@@ -125,6 +132,28 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           color: #1f1f1f;
           overflow-wrap: anywhere;
           word-break: break-word;
+        }
+
+        .toast-action {
+          flex: 0 0 auto;
+          padding: 9px 13px;
+          border: none;
+          border-radius: 8px;
+          background: #1f1f1f;
+          color: #ffffff;
+          font-size: 13px;
+          font-weight: 600;
+          white-space: nowrap;
+          cursor: pointer;
+        }
+
+        .toast-action:hover {
+          background: #333333;
+        }
+
+        .toast-action:focus-visible {
+          outline: 2px solid #555555;
+          outline-offset: 2px;
         }
 
         .toast-close {
@@ -240,6 +269,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <p className="toast-title">{toast.title}</p>
             <p className="toast-text">{toast.text}</p>
           </div>
+
+          {toast.action && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                toast.action?.onClick();
+                dismiss();
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
 
           <button
             type="button"

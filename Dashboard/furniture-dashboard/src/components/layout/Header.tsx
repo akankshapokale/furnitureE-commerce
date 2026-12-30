@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { LogOut, ChevronDown } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 
-const Header = () => {
+const Header = ({ notifications }: { notifications?: ReactNode }) => {
   const { user, logout } = useAuth();
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -57,15 +57,12 @@ const Header = () => {
           <h1 className="truncate text-base font-semibold text-[#10243e] sm:text-[19px]">
             Operations Command Center
           </h1>
-
-          <p className="mt-0.5 hidden text-xs text-gray-500 sm:block">
-            Furniture business overview
-          </p>
           </div>
         </div>
 
         {/* Right */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+          {notifications}
           <div className="hidden h-8 w-px bg-gray-200 sm:block" />
 
           {/* Profile Dropdown */}

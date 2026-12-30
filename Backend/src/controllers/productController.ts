@@ -224,10 +224,13 @@ const PRODUCT_COLUMNS = `
   p.catalog_rating_count,
   p.specifications,
   p.highlights,
-  p.info_sections,
-  p.related_product_ids,
   p.created_at,
   p.updated_at`;
+
+// Only the product page and the dashboard form need these; the storefront list does not.
+const DETAIL_COLUMNS = `${PRODUCT_COLUMNS},
+  p.info_sections,
+  p.related_product_ids`;
 
 // Translate unique-constraint violations into messages an admin can act on.
 const friendlyError = (error: any, fallback: string) => {
@@ -309,16 +312,20 @@ export const createProduct = async (req: Request, res: Response) => {
   }
 };
 
-// GET ALL PRODUCTS  (?status=active limits the list, e.g. for the storefront)
+// GET ALL PRODUCTS  (?status=active limits the list, e.g. for the storefront; ?page=1&limit=24 pages it)
 export const getProducts = async (req: Request, res: Response, includeDrafts = false) => {
   try {
-    res.setHeader("Cache-Control", "no-store");
     const requestedStatus = typeof req.query.status === "string" ? req.query.status : null;
     const status = includeDrafts ? requestedStatus : "active";
 
+    // Without a limit the whole catalogue is returned, as the shop and dashboard expect.
+    const requestedLimit = Math.floor(Number(req.query.limit));
+    const limit = requestedLimit > 0 ? Math.min(requestedLimit, 100) : null;
+    const page = Math.min(Math.max(Math.floor(Number(req.query.page)) || 1, 1), 10000);
+
     const result = await pool.query(
       `SELECT
-         ${PRODUCT_COLUMNS},
+         ${includeDrafts ? DETAIL_COLUMNS : PRODUCT_COLUMNS},
          c.name AS category_name,
          sc.name AS sub_category_name,
          (SELECT image_url FROM product_images i
@@ -342,11 +349,28 @@ export const getProducts = async (req: Request, res: Response, includeDrafts = f
        LEFT JOIN sub_categories sc ON sc.id = p.sub_category_id
        WHERE ($1::text IS NULL OR p.status = $1)
          AND ($2::boolean OR (c.is_active = TRUE AND (p.sub_category_id IS NULL OR sc.is_active = TRUE)))
-       ORDER BY p.id DESC`,
-      [status, includeDrafts]
+       ORDER BY p.id DESC
+       LIMIT $3 OFFSET $4`,
+      [status, includeDrafts, limit, limit ? (page - 1) * limit : 0]
     );
 
-    res.status(200).json({ success: true, data: result.rows });
+    if (!limit) return res.status(200).json({ success: true, data: result.rows });
+
+    const count = await pool.query(
+      `SELECT COUNT(*)::int AS total
+       FROM products p
+       LEFT JOIN categories c ON c.id = p.category_id
+       LEFT JOIN sub_categories sc ON sc.id = p.sub_category_id
+       WHERE ($1::text IS NULL OR p.status = $1)
+         AND ($2::boolean OR (c.is_active = TRUE AND (p.sub_category_id IS NULL OR sc.is_active = TRUE)))`,
+      [status, includeDrafts]
+    );
+    const { total } = count.rows[0];
+    res.status(200).json({
+      success: true,
+      data: result.rows,
+      pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+    });
   } catch (error: any) {
     console.error("Get products error:", error);
 
@@ -361,12 +385,11 @@ export const getProducts = async (req: Request, res: Response, includeDrafts = f
 // GET PRODUCT BY ID (with images and variants)
 export const getProductById = async (req: Request, res: Response, includeDrafts = false) => {
   try {
-    res.setHeader("Cache-Control", "no-store");
     const { id } = req.params;
 
     const result = await pool.query(
       `SELECT
-         ${PRODUCT_COLUMNS},
+         ${DETAIL_COLUMNS},
          c.name AS category_name,
          sc.name AS sub_category_name,
          COALESCE((SELECT ROUND(AVG(r.rating)::numeric, 1) FROM product_reviews r
@@ -486,7 +509,7 @@ export const updateProduct = async (req: Request, res: Response) => {
 // SIMILAR PRODUCTS: the ones picked in the CMS, topped up with the same category.
 export const getRelatedProducts = async (req: Request, res: Response) => {
   try {
-    const limit = Math.min(Number(req.query.limit) || 4, 12);
+    const limit = Math.min(Math.max(Math.floor(Number(req.query.limit)) || 4, 1), 12);
 
     const base = await pool.query(
       `SELECT id, category_id, related_product_ids FROM products WHERE id = $1`,
@@ -512,7 +535,9 @@ export const getRelatedProducts = async (req: Request, res: Response) => {
            WHERE r.product_id = p.id AND r.status = 'approved') AS rating_count
        FROM products p
        LEFT JOIN categories c ON c.id = p.category_id
+       LEFT JOIN sub_categories sc ON sc.id = p.sub_category_id
        WHERE p.status = 'active' AND p.id <> $1
+         AND c.is_active = TRUE AND (p.sub_category_id IS NULL OR sc.is_active = TRUE)
        ORDER BY
          COALESCE(array_position($2::int[], p.id), 1000),
          (p.category_id = $3) DESC,

@@ -16,6 +16,9 @@ import {
   Percent,
 } from "lucide-react";
 
+import StatCard from "../components/common/StatCard";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
+
 const API_URL = `${API_BASE_URL}/offers`;
 
 const staffHeaders = (json = false): HeadersInit => {
@@ -92,12 +95,15 @@ const OffersPromotions = () => {
   const [saving, setSaving] = useState(false);
   const [statusUpdating, setStatusUpdating] = useState<number | null>(null);
   const [search, setSearch] = useState("");
+  const [view, setView] = useState<"all" | "active" | "inactive">("all");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const loadOffers = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const loadOffers = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
 
     try {
       const response = await fetch(API_URL);
@@ -109,6 +115,7 @@ const OffersPromotions = () => {
 
       setOffers(result.data);
     } catch (err) {
+      if (silent) return;
       setError(
         err instanceof Error
           ? err.message
@@ -123,6 +130,9 @@ const OffersPromotions = () => {
     const timer = window.setTimeout(() => void loadOffers(), 0);
     return () => window.clearTimeout(timer);
   }, [loadOffers]);
+
+  const refreshOffers = useCallback(() => void loadOffers(true), [loadOffers]);
+  useAutoRefresh(refreshOffers);
 
   const updateField = <K extends keyof OfferForm>(
     field: K,
@@ -208,7 +218,7 @@ const OffersPromotions = () => {
     }
 
     const payload = {
-      product_id: form.product_id ? Number(form.product_id) : null,
+      product_id: Number(form.product_id),
       title: form.title.trim(),
       description: form.description.trim(),
       discount_type: form.discount_type,
@@ -290,6 +300,7 @@ const OffersPromotions = () => {
   };
 
   const filteredOffers = offers.filter((offer) =>
+    (view === "all" || offer.is_active === (view === "active")) &&
     `${offer.title} ${offer.description || ""}`
       .toLowerCase()
       .includes(search.toLowerCase())
@@ -310,9 +321,6 @@ const OffersPromotions = () => {
               <h1 className="text-2xl font-bold text-gray-900">
                 Offers & Promotions
               </h1>
-              <p className="mt-1 text-sm text-gray-500">
-                Create and manage furniture store offers.
-              </p>
             </div>
           </div>
 
@@ -343,26 +351,26 @@ const OffersPromotions = () => {
 
         {/* Summary */}
         <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="rounded-2xl border border-gray-200 bg-white p-5">
+          <StatCard active={view === "all"} onClick={() => { setView("all"); setSearch(""); }} className="rounded-2xl border border-gray-200 bg-white p-5">
             <p className="text-sm text-gray-500">Total Offers</p>
             <p className="mt-2 text-3xl font-bold text-gray-900">
               {offers.length}
             </p>
-          </div>
+          </StatCard>
 
-          <div className="rounded-2xl border border-gray-200 bg-white p-5">
+          <StatCard active={view === "active"} onClick={() => { setView("active"); setSearch(""); }} className="rounded-2xl border border-gray-200 bg-white p-5">
             <p className="text-sm text-gray-500">Active Offers</p>
             <p className="mt-2 text-3xl font-bold text-green-600">
               {activeCount}
             </p>
-          </div>
+          </StatCard>
 
-          <div className="rounded-2xl border border-gray-200 bg-white p-5">
+          <StatCard active={view === "inactive"} onClick={() => { setView("inactive"); setSearch(""); }} className="rounded-2xl border border-gray-200 bg-white p-5">
             <p className="text-sm text-gray-500">Inactive Offers</p>
             <p className="mt-2 text-3xl font-bold text-gray-500">
               {offers.length - activeCount}
             </p>
-          </div>
+          </StatCard>
         </div>
 
         {/* Create/Edit Form */}
@@ -376,9 +384,6 @@ const OffersPromotions = () => {
                 <h2 className="text-xl font-bold text-gray-900">
                   {editingId ? "Edit Offer" : "Create New Offer"}
                 </h2>
-                <p className="mt-1 text-sm text-gray-500">
-                  Enter the promotion details below.
-                </p>
               </div>
 
               <button
@@ -409,7 +414,7 @@ const OffersPromotions = () => {
 
               <label className="block">
                 <span className="mb-2 block text-sm font-medium text-gray-700">
-                  Product ID (optional)
+                  Product ID
                 </span>
                 <input
                   type="number"
@@ -418,7 +423,8 @@ const OffersPromotions = () => {
                   onChange={(event) =>
                     updateField("product_id", event.target.value)
                   }
-                  placeholder="Leave blank for store-wide offer"
+                  required
+                  placeholder="ID of the product on offer"
                   className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
                 />
               </label>
@@ -567,9 +573,6 @@ const OffersPromotions = () => {
               <h2 className="text-lg font-semibold text-gray-900">
                 All Offers
               </h2>
-              <p className="mt-1 text-sm text-gray-500">
-                View and manage existing promotions.
-              </p>
             </div>
 
             <div className="relative w-full sm:max-w-xs">

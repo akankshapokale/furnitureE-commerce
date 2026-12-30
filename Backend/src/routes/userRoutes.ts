@@ -9,15 +9,18 @@ import {
   deleteUser,
 } from "../controllers/userController";
 import { requireAuth } from "../middleware/auth";
-import { requireAdmin, requirePermission } from "../middleware/staff";
+import { numericId } from "../middleware/http";
+import { requireAdmin, requireAnyPermission } from "../middleware/staff";
 
 const router = express.Router();
+
+router.param("id", numericId);
 
 // Logged-in user's own profile (must stay above "/:id")
 router.put("/me", requireAuth, updateMe);
 
-// Customer list: admins and employees with the "customers" page
-router.get("/", requirePermission("customers"), getUsers);
+// Customer list: admins and employees with a page that shows customers
+router.get("/", requireAnyPermission("customers", "dashboard", "reports"), getUsers);
 
 // Creating, editing and deleting arbitrary users (incl. setting roles) is admin only
 router.post("/", requireAdmin, createUser);

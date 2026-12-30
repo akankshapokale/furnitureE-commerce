@@ -16,6 +16,10 @@ import {
 
 import { getOrders, getPayments } from "../services/api";
 
+import StatCard from "../components/common/StatCard";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
+import { exportExcel } from "../utils/exportExcel";
+
 interface Payment {
   id: number;
   order_id?: number;
@@ -81,6 +85,8 @@ const formatDate = (date?: string | null) => {
   });
 };
 
+const SUCCESSFUL = ["paid", "success", "completed"];
+
 const Payments = () => {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [orders, setOrders] = useState<InvoiceOrder[]>([]);
@@ -90,11 +96,23 @@ const Payments = () => {
   const [actionMessage, setActionMessage] = useState("");
 
   const [search, setSearch] = useState("");
-  const [statusFilter] = useState(() => new URLSearchParams(window.location.search).get("status") || "all");
+  const [statusFilter, setStatusFilter] = useState(() => new URLSearchParams(window.location.search).get("status") || "all");
+
+  const [activeCard, setActiveCard] = useState(() =>
+    SUCCESSFUL.includes(statusFilter.toLowerCase()) ? "successful" : statusFilter === "pending" ? "pending" : ""
+  );
+
+  // Clicking the selected card again shows every payment.
+  const openCard = (card: string, status: string) => {
+    const next = activeCard === card ? "" : card;
+    setActiveCard(next);
+    setStatusFilter(next ? status : "all");
+    setSearch("");
+  };
 
   // Fetch payments from backend
-  const fetchPayments = useCallback(async () => {
-    setLoading(true);
+  const fetchPayments = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError("");
     const [paymentsResult, ordersResult] = await Promise.allSettled([getPayments(), getOrders()]);
     if (paymentsResult.status === "fulfilled") {
@@ -114,6 +132,9 @@ const Payments = () => {
     const timer = window.setTimeout(() => void fetchPayments(), 0);
     return () => window.clearTimeout(timer);
   }, [fetchPayments]);
+
+  const refreshPayments = useCallback(() => void fetchPayments(true), [fetchPayments]);
+  useAutoRefresh(refreshPayments);
 
   useEffect(() => {
     if (invoice) {
@@ -168,7 +189,6 @@ const Payments = () => {
       payment.payment_status?.toLowerCase() === "pending"
   ).length;
 
-
   // Search + filters
   const filteredPayments = payments.filter((payment) => {
       const searchValue = search.toLowerCase().trim();
@@ -197,68 +217,35 @@ const Payments = () => {
 
       const matchesStatus =
         statusFilter === "all" ||
-        status === statusFilter.toLowerCase();
+        status === statusFilter.toLowerCase() ||
+        (SUCCESSFUL.includes(statusFilter.toLowerCase()) && SUCCESSFUL.includes(status));
 
       return matchesSearch && matchesStatus;
     });
 
   const handleExportPayments = () => {
-  if (payments.length === 0) {
-    setActionMessage("No payment data available to export.");
-    return;
-  }
-
-  const headers = [
-    "Payment ID",
-    "Order ID",
-    "Transaction ID",
-    "Amount",
-    "Payment Method",
-    "Payment Status",
-    "Payment Date",
-  ];
-
-  const rows = payments.map((payment) => [
-    `PAY-${payment.id}`,
-    payment.order_number
-      ? payment.order_number
-      : payment.order_id
-      ? `ORD-${payment.order_id}`
-      : "",
-    payment.transaction_id || "",
-    payment.amount || 0,
-    payment.payment_method || "",
-    payment.payment_status || "",
-    payment.payment_date || payment.created_at || "",
-  ]);
-
-  const csvContent = [
-    headers.join(","),
-    ...rows.map((row) =>
-      row
-        .map((value) => `"${String(value).replace(/"/g, '""')}"`)
-        .join(",")
-    ),
-  ].join("\n");
-
-  const blob = new Blob([csvContent], {
-    type: "text/csv;charset=utf-8;",
-  });
-
-  const url = URL.createObjectURL(blob);
-
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `payments-${new Date()
-    .toISOString()
-    .split("T")[0]}.csv`;
-
-  document.body.appendChild(link);
-  link.click();
-
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-};
+    if (payments.length === 0) {
+      setActionMessage("No payment data available to export.");
+      return;
+    }
+    const totalFor = (status: string) => payments.reduce((sum, payment) =>
+      (payment.payment_status || "").toLowerCase() === status ? sum + Number(payment.amount || 0) : sum, 0);
+    void exportExcel({
+      name: "payments",
+      sheet: "Payments",
+      rows: payments,
+      columns: [
+        { header: "Payment ID", width: 16, value: (payment) => `PAY-${payment.id}` },
+        { header: "Order ID", width: 26, value: (payment) => payment.order_number || (payment.order_id ? `ORD-${payment.order_id}` : "") },
+        { header: "Transaction ID", width: 30, value: (payment) => payment.transaction_id },
+        { header: "Amount (₹)", width: 16, kind: "money", value: (payment) => payment.amount },
+        { header: "Payment Method", width: 20, value: (payment) => payment.payment_method },
+        { header: "Payment Status", width: 17, kind: "status", value: (payment) => payment.payment_status },
+        { header: "Payment Date", width: 23, kind: "datetime", value: (payment) => payment.payment_date || payment.created_at },
+      ],
+      totals: [["Total Paid", totalFor("paid")], ["Total Pending", totalFor("pending")]],
+    });
+  };
 
   return (
     <div className="min-h-screen bg-white">
@@ -270,10 +257,6 @@ const Payments = () => {
             <h1 className="text-2xl font-bold text-slate-900 sm:text-[28px]">
               Payments
             </h1>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Manage and track all customer payment transactions
-            </p>
           </div>
 
           <button
@@ -303,7 +286,7 @@ const Payments = () => {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 
           {/* Total Revenue */}
-          <div className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5">
+          <StatCard active={activeCard === "revenue"} onClick={() => openCard("revenue", "success")} className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 sm:text-xs">
@@ -323,10 +306,10 @@ const Payments = () => {
             <p className="mt-2 text-xs font-medium text-green-600">
               Successful payment revenue
             </p>
-          </div>
+          </StatCard>
 
           {/* Successful Payments */}
-          <div className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5">
+          <StatCard active={activeCard === "successful"} onClick={() => openCard("successful", "success")} className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 sm:text-xs">
@@ -346,10 +329,10 @@ const Payments = () => {
             <p className="mt-2 text-xs text-slate-400">
               Successfully completed transactions
             </p>
-          </div>
+          </StatCard>
 
           {/* Pending Payments */}
-          <div className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5">
+          <StatCard active={activeCard === "pending"} onClick={() => openCard("pending", "pending")} className="min-w-0 border border-gray-200 bg-white p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 sm:text-xs">
@@ -369,7 +352,7 @@ const Payments = () => {
             <p className="mt-2 text-xs text-yellow-600">
               Awaiting payment confirmation
             </p>
-          </div>
+          </StatCard>
         </div>
 
         {/* Filters */}
@@ -404,10 +387,6 @@ const Payments = () => {
               <h2 className="text-lg font-bold text-slate-900">
                 Payment Transactions
               </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Latest customer payment transactions
-              </p>
             </div>
 
             <span className="w-fit rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">

@@ -7,9 +7,12 @@ import {
   updateShipment,
   deleteShipment,
 } from "../controllers/shipmentController";
+import { numericId } from "../middleware/http";
 import { requireAnyPermission } from "../middleware/staff";
 
 const router = express.Router();
+
+router.param("id", numericId);
 
 const canManageShipments = requireAnyPermission("orders", "shipments");
 

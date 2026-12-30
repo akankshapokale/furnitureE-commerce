@@ -2,7 +2,7 @@
 import { X } from "lucide-react";
 
 interface ComingSoonModalProps {
-  category: "office" | "home";
+  category: "office" | "home" | "racks";
   onClose: () => void;
 }
 
@@ -22,6 +22,14 @@ const content = {
     image:
       "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1200&q=85",
     imageAlt: "Elegant modern living room furniture",
+  },
+  racks: {
+    title: "Metal Racks",
+    description:
+      "We're preparing a durable range of metal racks to keep your home, office and store well organised. Stay tuned for our upcoming designs.",
+    image:
+      "https://images.unsplash.com/photo-1553413077-190dd305871c?auto=format&fit=crop&w=1200&q=85",
+    imageAlt: "Tall metal storage racks",
   },
 };
 

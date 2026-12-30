@@ -1,14 +1,17 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Heart, ShoppingCart, Trash2 } from "lucide-react";
 
 import AccountLayout from "../components/AccountLayout";
+import { useToast } from "../components/Toast";
 import LazyImage from "../components/common/LazyImage";
 import { useCart } from "../context/CartContext";
 import { useWishlist } from "../context/WishlistContext";
 
 const Wishlist = () => {
   const { wishlistItems, removeFromWishlist } = useWishlist();
-  const { addToCart } = useCart();
+  const { addToCart, cartItems } = useCart();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
 
   const handleAddToCart = (product: (typeof wishlistItems)[number]) => {
     addToCart({
@@ -19,6 +22,7 @@ const Wishlist = () => {
       oldPrice: product.oldPrice,
       image: product.image,
     });
+    showToast("Added to cart", product.name, { label: "View Cart", onClick: () => navigate("/cart") });
   };
 
   return (
@@ -40,7 +44,12 @@ const Wishlist = () => {
           </header>
 
           <div className="wishlist-list-items">
-            {wishlistItems.map((product) => (
+            {wishlistItems.map((product) => {
+              const inCart = cartItems.find(
+                (item) => item.id === product.id && !item.variantId && !item.variantName
+              )?.quantity;
+
+              return (
               <article className="wishlist-list-item" key={product.id}>
                 <Link to={`/product/${product.id}`} className="wishlist-list-image">
                   <LazyImage src={product.image} alt={product.name} />
@@ -62,14 +71,15 @@ const Wishlist = () => {
 
                 <div className="wishlist-list-actions">
                   <button type="button" className="wishlist-cart-button" onClick={() => handleAddToCart(product)}>
-                    <ShoppingCart size={17} /> Add To Cart
+                    <ShoppingCart size={17} /> {inCart ? `Added to Cart (${inCart})` : "Add to Cart"}
                   </button>
                   <button type="button" className="wishlist-list-remove" onClick={() => removeFromWishlist(product.id)}>
                     <Trash2 size={15} /> Remove
                   </button>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

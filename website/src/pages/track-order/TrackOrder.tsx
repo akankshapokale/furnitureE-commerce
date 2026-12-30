@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { API_URL, useAuth } from "../../auth/authContext";
+import LazyImage from "../../components/common/LazyImage";
+import { resolveCmsImage } from "../../services/media";
 
 type OrderItem = {
   id?: string | number;
@@ -61,6 +63,9 @@ type Order = {
   city?: string;
   state?: string;
   postal_code?: string;
+  shipping_city?: string | null;
+  shipping_state?: string | null;
+  shipping_postal_code?: string | null;
   pincode?: string;
   phone?: string;
   items?: OrderItem[];
@@ -247,9 +252,9 @@ function getShippingAddress(order: Order): string {
   return [
     order.address_line1,
     order.address_line2,
-    order.city,
-    order.state,
-    order.postal_code ?? order.pincode,
+    order.shipping_city ?? order.city,
+    order.shipping_state ?? order.state,
+    order.shipping_postal_code ?? order.postal_code ?? order.pincode,
   ]
     .filter(Boolean)
     .map(String)
@@ -266,6 +271,8 @@ function getAuthToken(): string | null {
 }
 
 function getErrorMessage(error: unknown): string {
+  // fetch() rejects with a TypeError ("Failed to fetch") when the server cannot be reached.
+  if (error instanceof TypeError) return "We could not reach the server. Please check your connection and try again.";
   if (error instanceof Error) return error.message;
   return "Something went wrong. Please try again.";
 }
@@ -275,7 +282,6 @@ async function apiRequest(path: string): Promise<unknown> {
 
   const response = await fetch(`${API_URL}${path}`, {
     method: "GET",
-    credentials: "include",
     headers: {
       Accept: "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -407,7 +413,6 @@ export default function TrackOrder() {
   const [myOrders, setMyOrders] = useState<Order[]>([]);
   const [activeTab, setActiveTab] = useState<"track" | "orders">("track");
   useEffect(() => {
-  console.log("Current activeTab:", activeTab);
 }, [activeTab]);
   const [loading, setLoading] = useState(false);
   const [ordersLoading, setOrdersLoading] = useState(false);
@@ -578,29 +583,19 @@ useEffect(() => {
           background: var(--track-cream);
           color: var(--track-ink);
           padding-bottom: 64px;
-          font-family: Inter, Arial, sans-serif;
+          font-family: "Inter", sans-serif;
         }
         .track-order-page * { box-sizing: border-box; }
         .track-order-page button,
         .track-order-page input { font: inherit; }
         .track-order-page button { cursor: pointer; }
         .track-order-page .track-hero {
-          padding: 58px 24px 52px;
+          padding: 40px 24px 0;
           text-align: center;
-          color: white;
-          background: linear-gradient(130deg, #111111, #333333);
         }
         .track-order-page .track-hero-inner {
           max-width: 900px;
           margin: 0 auto;
-        }
-        .track-order-page .track-eyebrow {
-          margin: 0 0 12px;
-          font-size: 12px;
-          font-weight: 700;
-          letter-spacing: 2.4px;
-          text-transform: uppercase;
-          color: #e1eadf;
         }
         .track-order-page .track-hero h1 {
           margin: 0;
@@ -608,13 +603,6 @@ useEffect(() => {
           font-size: clamp(30px, 4vw, 46px);
           font-weight: 700;
           line-height: 1.2;
-        }
-        .track-order-page .track-hero p {
-          margin: 14px auto 0;
-          max-width: 580px;
-          color: #edf1e9;
-          line-height: 1.7;
-          font-size: 15px;
         }
         .track-order-page .track-container {
           width: min(100% - 40px, 1080px);
@@ -641,13 +629,13 @@ useEffect(() => {
   background: #fff;
   border-radius: 14px;
   width: fit-content;
-  margin: 32px auto 28px;
+  margin: 24px auto 22px;
 }
         .track-order-page .track-tab {
           border: 0;
           border-radius: 9px;
           background: transparent;
-          color: #62665d;
+          color: #5f5b55;
           padding: 12px 22px;
           font-size: 14px;
           font-weight: 600;
@@ -658,14 +646,13 @@ useEffect(() => {
           color: #fff;
         }
         .track-order-page .track-tab:hover:not(.active) {
-          background: #f1f3ee;
+          background: #f4f1ec;
         }
         .track-order-page .track-card {
           background: #fff;
           border: 1px solid var(--track-border);
-          border-radius: 18px;
+          border-radius: 14px;
           padding: 28px;
-          box-shadow: 0 8px 30px rgba(37, 40, 32, .035);
           margin-bottom: 22px;
         }
         .track-order-page .track-card h2,
@@ -676,12 +663,7 @@ useEffect(() => {
         }
         .track-order-page .track-card h2 { font-size: 22px; }
         .track-order-page .track-card h3 { font-size: 16px; }
-        .track-order-page .track-subtitle {
-          color: var(--track-muted);
-          font-size: 14px;
-          line-height: 1.6;
-          margin: 9px 0 22px;
-        }
+        .track-order-page .track-card > h2 { margin-bottom: 18px; }
         .track-order-page .track-search-form {
           display: flex;
           gap: 12px;
@@ -700,7 +682,7 @@ useEffect(() => {
         }
         .track-order-page .track-input-wrap:focus-within {
           border-color: var(--track-green);
-          box-shadow: 0 0 0 3px rgba(54, 91, 69, .1);
+          box-shadow: 0 0 0 3px rgba(31, 31, 31, .08);
         }
         .track-order-page .track-input {
           width: 100%;
@@ -768,8 +750,8 @@ useEffect(() => {
           gap: 7px;
           padding: 9px 13px;
           border-radius: 30px;
-          background: #edf4ed;
-          color: #315d3d;
+          background: #e4f6e8;
+          color: #1e6b34;
           font-size: 12px;
           font-weight: 700;
           white-space: nowrap;
@@ -805,7 +787,7 @@ useEffect(() => {
           z-index: -1;
         }
         .track-order-page .track-step.completed:not(:last-child)::after {
-          background: #52795d;
+          background: var(--track-green);
         }
         .track-order-page .track-step-icon {
           display: flex;
@@ -825,7 +807,7 @@ useEffect(() => {
           border-color: var(--track-green);
         }
         .track-order-page .track-step.current .track-step-icon {
-          box-shadow: 0 0 0 5px #eaf0e8;
+          box-shadow: 0 0 0 5px #e9e4dc;
         }
         .track-order-page .track-step-label {
           font-size: 12px;
@@ -882,6 +864,15 @@ useEffect(() => {
           border-bottom: 1px solid #efefe9;
         }
         .track-order-page .track-item:last-child { border-bottom: 0; }
+        .track-order-page .track-item-image {
+          width: 60px;
+          height: 60px;
+          flex-shrink: 0;
+          object-fit: contain;
+          border: 1px solid var(--track-border);
+          border-radius: 8px;
+          background-color: #fff;
+        }
         .track-order-page .track-item-name {
           font-size: 14px;
           font-weight: 600;
@@ -930,9 +921,7 @@ useEffect(() => {
         }
         .track-order-page .track-order-row:hover {
           border-color: var(--track-green);
-          background: #fcfdfb;
-          transform: translateY(-2px);
-          box-shadow: 0 6px 18px rgba(38, 67, 49, 0.08);
+          background: #fcfcfc;
         }
         .track-order-page .track-order-row-info {
           min-width: 0;
@@ -970,7 +959,7 @@ useEffect(() => {
           border-radius: 50%;
           display: grid;
           place-items: center;
-          background: #f0f3ed;
+          background: #f4f1ec;
           color: var(--track-green);
           margin: 0 auto 14px;
         }
@@ -981,9 +970,9 @@ useEffect(() => {
           max-width: 440px;
         }
         .track-order-page .track-help {
-          background: #edf1e9;
-          border: 1px solid #e1e8dd;
-          border-radius: 16px;
+          background: #fff;
+          border: 1px solid var(--track-border);
+          border-radius: 14px;
           padding: 25px;
           display: flex;
           align-items: center;
@@ -997,12 +986,16 @@ useEffect(() => {
           font-family: inherit;
         }
         .track-order-page .track-help p {
-          color: #626a5d;
+          color: var(--track-muted);
           font-size: 13px;
           line-height: 1.6;
           margin: 0;
         }
         .track-order-page .track-help a {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
           color: #fff;
           background: var(--track-green);
           border-radius: 9px;
@@ -1021,8 +1014,7 @@ useEffect(() => {
         @keyframes track-spin { to { transform: rotate(360deg); } }
         @media (max-width: 700px) {
           .track-order-page { padding-bottom: 38px; }
-          .track-order-page .track-hero { padding: 42px 18px 38px; }
-          .track-order-page .track-hero p { font-size: 14px; }
+          .track-order-page .track-hero { padding: 28px 18px 0; }
           .track-order-page .track-container { width: min(100% - 28px, 1080px); }
           .track-order-page .track-breadcrumb { padding: 18px 0; }
           .track-order-page .track-tabs { width: 100%; margin-bottom: 20px; }
@@ -1071,12 +1063,7 @@ useEffect(() => {
 
       <section className="track-hero">
         <div className="track-hero-inner">
-          <p className="track-eyebrow">Your order, your peace of mind</p>
           <h1>Track Your Order</h1>
-          <p>
-            Stay updated on your furniture order, from confirmation to
-            delivery. Enter your order ID to see its latest status.
-          </p>
         </div>
       </section>
 
@@ -1109,7 +1096,7 @@ useEffect(() => {
     size={15}
     style={{ display: "inline", marginRight: 7 }}
   />
-  My Orders ({myOrders.length})
+  My Orders{ordersLoaded && !ordersError ? ` (${myOrders.length})` : ""}
 </button>
         </div>
 
@@ -1117,10 +1104,6 @@ useEffect(() => {
           <>
             <section className="track-card">
               <h2>Where is your order?</h2>
-              <p className="track-subtitle">
-                Enter the order number from your confirmation to check the
-                latest delivery information.
-              </p>
 
               <form className="track-search-form" onSubmit={trackOrder}>
                 <label className="track-input-wrap">
@@ -1197,11 +1180,6 @@ useEffect(() => {
                   ) : (
                     <>
                       <h3>Order progress</h3>
-                      <p className="track-subtitle">
-                        {statusIndex >= ORDER_STEPS.length - 1
-                          ? "Your order has reached its destination."
-                          : "Follow each step as your order moves toward delivery."}
-                      </p>
 
                       <div className="track-timeline">
                         {ORDER_STEPS.map((step, index) => {
@@ -1237,9 +1215,6 @@ useEffect(() => {
 
                 <section className="track-card">
                   <h2>Order Details</h2>
-                  <p className="track-subtitle">
-                    Important information about your order.
-                  </p>
 
                   <div className="track-details-grid">
                     <div className="track-detail">
@@ -1289,10 +1264,6 @@ useEffect(() => {
 
                 <section className="track-card">
                   <h2>Items in Your Order</h2>
-                  <p className="track-subtitle">
-                    {items.length} {items.length === 1 ? "item" : "items"} in
-                    this order.
-                  </p>
 
                   {items.length > 0 ? (
                     <div className="track-items-list">
@@ -1323,17 +1294,11 @@ useEffect(() => {
                           >
                             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                               {imageUrl && (
-                                <img
-                                  src={imageUrl}
+                                <LazyImage
+                                  src={resolveCmsImage(imageUrl) ?? imageUrl}
                                   alt={name}
-                                  style={{
-                                    width: 50,
-                                    height: 50,
-                                    objectFit: "cover",
-                                    borderRadius: 8,
-                                    border: "1px solid #e7e6df",
-                                    flexShrink: 0,
-                                  }}
+                                  width={200}
+                                  className="track-item-image"
                                 />
                               )}
                               <div>
@@ -1383,9 +1348,6 @@ useEffect(() => {
             <div className="track-order-heading">
               <div>
                 <h2>My Orders</h2>
-                <p className="track-subtitle" style={{ marginBottom: 0 }}>
-                  View your previous orders and check their delivery status.
-                </p>
               </div>
 
               {Boolean(authToken || getAuthToken()) && (
@@ -1553,7 +1515,7 @@ useEffect(() => {
               alignItems: "center",
               gap: 8,
               textDecoration: "none",
-              color: "#365b45",
+              color: "#1f1f1f",
               fontSize: 13,
               fontWeight: 600,
             }}

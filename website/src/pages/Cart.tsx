@@ -176,7 +176,7 @@ const Cart = () => {
               {cartItems.map((item) => (
                 <div className="cart-product" key={`${item.id}-${item.variantId ?? item.variantName ?? "default"}`}>
                   <Link
-                    to={`/products/${item.id}`}
+                    to={`/product/${item.id}`}
                     className="cart-product-image"
                   >
                     <LazyImage src={item.image} alt={item.name} />
@@ -287,7 +287,7 @@ const Cart = () => {
               <div className="cart-selected-products-list">
                 {cartItems.map((item) => (
                   <Link
-                    to={`/products/${item.id}`}
+                    to={`/product/${item.id}`}
                     className="cart-selected-product"
                     key={`${item.id}-${item.variantId ?? item.variantName ?? "default"}`}
                   >
@@ -311,7 +311,7 @@ const Cart = () => {
 
         .cart-page {
           width: 100%;
-          max-width: 1480px;
+          max-width: 1440px;
           min-height: calc(100vh - 150px);
           margin: 0 auto;
           padding: 32px 24px 72px;
@@ -320,7 +320,7 @@ const Cart = () => {
 
         .cart-container {
           width: 100%;
-          max-width: 1400px;
+          max-width: 1320px;
           min-width: 0;
           margin: 0 auto;
         }

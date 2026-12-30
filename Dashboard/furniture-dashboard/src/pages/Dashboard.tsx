@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DISPATCHED_STATUSES, PENDING_STATUSES } from "../utils/orderStatus";
 import OverviewCard from "../components/dashboard/OverviewCard";
 import SalesSummary from "../components/dashboard/SalesSummary";
 import MostBoughtProducts from "../components/dashboard/MostBoughtProducts";
@@ -84,12 +85,12 @@ const Dashboard = () => {
 
   const pendingOrders = orders.filter(
     (order) =>
-      order.status?.toLowerCase() === "pending"
+      PENDING_STATUSES.includes(order.status?.toLowerCase())
   ).length;
 
   const dispatchedOrders = orders.filter(
     (order) =>
-      order.status?.toLowerCase() === "dispatched"
+      DISPATCHED_STATUSES.includes(order.status?.toLowerCase())
   ).length;
 
   const deliveredOrders = orders.filter(
@@ -106,21 +107,25 @@ const Dashboard = () => {
 
           <OverviewCard
             title="Total Orders"
+            to="/orders?range=all"
             value={totalOrders.toLocaleString("en-IN")}
           />
 
           <OverviewCard
             title="Pending"
+            to="/orders/pending"
             value={pendingOrders.toLocaleString("en-IN")}
           />
 
           <OverviewCard
             title="Dispatched"
+            to="/orders/dispatched"
             value={dispatchedOrders.toLocaleString("en-IN")}
           />
 
           <OverviewCard
             title="Delivered"
+            to="/orders/delivered"
             value={deliveredOrders.toLocaleString("en-IN")}
           />
 

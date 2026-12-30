@@ -59,18 +59,13 @@ export const getProductReviews = async (req: Request, res: Response) => {
   }
 };
 
-// CUSTOMER: submit a review. It stays pending until staff approve it.
+// CUSTOMER: submit a review; only the star rating is required. It stays pending until staff approve it.
 export const createCustomerReview = async (req: Request, res: Response) => {
   const rating = parseRating(req.body?.rating);
   const comment = text(req.body?.comment);
 
   if (!rating) {
     return res.status(400).json({ success: false, message: "Please choose a rating from 1 to 5" });
-  }
-  if (!comment || comment.length < 10) {
-    return res
-      .status(400)
-      .json({ success: false, message: "Please write at least a few words about the product" });
   }
 
   try {
